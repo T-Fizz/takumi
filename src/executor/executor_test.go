@@ -284,7 +284,8 @@ func TestRun_PreFails_SkipsCommandsAndPost(t *testing.T) {
 		},
 	})
 
-	results, _ := Run(ws, RunOptions{Phase: "build"})
+	results, err := Run(ws, RunOptions{Phase: "build"})
+	require.Error(t, err)
 	require.Len(t, results, 1)
 	assert.Equal(t, 7, results[0].ExitCode, "exit code must come from the failing Pre command")
 
@@ -310,7 +311,8 @@ func TestRun_PostFails_ReturnsPostExitCode(t *testing.T) {
 		},
 	})
 
-	results, _ := Run(ws, RunOptions{Phase: "build"})
+	results, err := Run(ws, RunOptions{Phase: "build"})
+	require.Error(t, err)
 	require.Len(t, results, 1)
 	assert.Equal(t, 9, results[0].ExitCode, "exit code must come from the failing Post command")
 
@@ -1125,7 +1127,8 @@ func TestRun_LogFileCreationFails_RecordsError(t *testing.T) {
 	logsPath := filepath.Join(ws.Root, ".takumi", "logs")
 	require.NoError(t, os.WriteFile(logsPath, []byte("not a dir"), 0644))
 
-	results, _ := Run(ws, RunOptions{Phase: "build"})
+	results, err := Run(ws, RunOptions{Phase: "build"})
+	require.Error(t, err)
 	require.Len(t, results, 1)
 	require.Error(t, results[0].Error)
 	assert.Contains(t, results[0].Error.Error(), "creating log file")

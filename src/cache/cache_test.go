@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,10 +16,10 @@ func setupPkg(t *testing.T) (pkgDir, configPath string) {
 	dir := t.TempDir()
 	pkgDir = filepath.Join(dir, "my-pkg")
 	require.NoError(t, os.MkdirAll(pkgDir, 0755))
-	os.WriteFile(filepath.Join(pkgDir, "main.go"), []byte("package main\n"), 0644)
-	os.WriteFile(filepath.Join(pkgDir, "util.go"), []byte("package main\nfunc util() {}\n"), 0644)
+	require.NoError(t, os.WriteFile(filepath.Join(pkgDir, "main.go"), []byte("package main\n"), 0644))
+	require.NoError(t, os.WriteFile(filepath.Join(pkgDir, "util.go"), []byte("package main\nfunc util() {}\n"), 0644))
 	configPath = filepath.Join(pkgDir, "takumi-pkg.yaml")
-	os.WriteFile(configPath, []byte("package:\n  name: my-pkg\n  version: 0.1.0\n"), 0644)
+	require.NoError(t, os.WriteFile(configPath, []byte("package:\n  name: my-pkg\n  version: 0.1.0\n"), 0644))
 	return pkgDir, configPath
 }
 
@@ -88,8 +89,10 @@ func TestComputeKey_ChangesOnConfigEdit(t *testing.T) {
 
 func TestComputeKey_ChangesOnPhase(t *testing.T) {
 	pkgDir, cfgPath := setupPkg(t)
-	k1, _, _ := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
-	k2, _, _ := ComputeKey(pkgDir, cfgPath, "test", nil, nil)
+	k1, _, err := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
+	require.NoError(t, err)
+	k2, _, err := ComputeKey(pkgDir, cfgPath, "test", nil, nil)
+	require.NoError(t, err)
 	assert.NotEqual(t, k1, k2)
 }
 
@@ -97,8 +100,10 @@ func TestComputeKey_ChangesOnDepKey(t *testing.T) {
 	pkgDir, cfgPath := setupPkg(t)
 	deps1 := map[string]string{"lib": "aaa"}
 	deps2 := map[string]string{"lib": "bbb"}
-	k1, _, _ := ComputeKey(pkgDir, cfgPath, "build", deps1, nil)
-	k2, _, _ := ComputeKey(pkgDir, cfgPath, "build", deps2, nil)
+	k1, _, err := ComputeKey(pkgDir, cfgPath, "build", deps1, nil)
+	require.NoError(t, err)
+	k2, _, err := ComputeKey(pkgDir, cfgPath, "build", deps2, nil)
+	require.NoError(t, err)
 	assert.NotEqual(t, k1, k2)
 }
 
@@ -106,11 +111,13 @@ func TestComputeKey_IgnoresSkippedDirs(t *testing.T) {
 	pkgDir, cfgPath := setupPkg(t)
 	// Create a vendor/ directory with a file
 	vendorDir := filepath.Join(pkgDir, "vendor")
-	os.MkdirAll(vendorDir, 0755)
-	os.WriteFile(filepath.Join(vendorDir, "dep.go"), []byte("package dep\n"), 0644)
-	k1, n1, _ := ComputeKey(pkgDir, cfgPath, "build", nil, []string{"vendor/"})
+	require.NoError(t, os.MkdirAll(vendorDir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(vendorDir, "dep.go"), []byte("package dep\n"), 0644))
+	k1, n1, err := ComputeKey(pkgDir, cfgPath, "build", nil, []string{"vendor/"})
+	require.NoError(t, err)
 	// Key should not include vendor files
-	k2, n2, _ := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
+	k2, n2, err := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
+	require.NoError(t, err)
 	assert.NotEqual(t, k1, k2, "ignoring vendor should produce different key")
 	assert.Less(t, n1, n2, "ignored dir should reduce file count")
 }
@@ -118,12 +125,14 @@ func TestComputeKey_IgnoresSkippedDirs(t *testing.T) {
 func TestComputeKey_IgnoresGitDir(t *testing.T) {
 	pkgDir, cfgPath := setupPkg(t)
 	gitDir := filepath.Join(pkgDir, ".git")
-	os.MkdirAll(gitDir, 0755)
-	os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644)
-	k1, _, _ := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
+	require.NoError(t, os.MkdirAll(gitDir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644))
+	k1, _, err := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
+	require.NoError(t, err)
 	// Remove .git and compare — should be the same since .git is always skipped
-	os.RemoveAll(gitDir)
-	k2, _, _ := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
+	require.NoError(t, os.RemoveAll(gitDir))
+	k2, _, err := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
+	require.NoError(t, err)
 	assert.Equal(t, k1, k2, ".git should be ignored")
 }
 
@@ -160,8 +169,8 @@ func TestStore_Clean(t *testing.T) {
 
 func TestStore_CorruptData(t *testing.T) {
 	store := NewStore(t.TempDir())
-	os.MkdirAll(store.Dir, 0755)
-	os.WriteFile(store.entryPath("pkg", "build"), []byte("not json"), 0644)
+	require.NoError(t, os.MkdirAll(store.Dir, 0755))
+	require.NoError(t, os.WriteFile(store.entryPath("pkg", "build"), []byte("not json"), 0644))
 	assert.Nil(t, store.Lookup("pkg", "build"), "corrupt entry should return nil")
 }
 
@@ -207,7 +216,7 @@ func TestStore_WriteCreatesDir(t *testing.T) {
 func TestHashFile_Deterministic(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.txt")
-	os.WriteFile(path, []byte("hello world"), 0644)
+	require.NoError(t, os.WriteFile(path, []byte("hello world"), 0644))
 	h1, err := hashFile(path)
 	require.NoError(t, err)
 	h2, err := hashFile(path)
@@ -225,7 +234,7 @@ func TestStore_Write_MkdirFails(t *testing.T) {
 	// Place a regular file where the cache directory would be created
 	root := t.TempDir()
 	blocker := filepath.Join(root, ".takumi")
-	os.WriteFile(blocker, []byte("I am a file, not a dir"), 0644)
+	require.NoError(t, os.WriteFile(blocker, []byte("I am a file, not a dir"), 0644))
 
 	store := NewStore(root)
 	entry := &Entry{Key: "abc", Package: "p", Phase: "build"}
@@ -248,9 +257,9 @@ func TestComputeKeyRejectsIncompleteInputs(t *testing.T) {
 			} else {
 				require.NoError(t, os.Mkdir(path, 0000))
 			}
-			t.Cleanup(func() { os.Chmod(path, 0755) })
+			t.Cleanup(func() { require.NoError(t, os.Chmod(path, 0755)) })
 			if f, err := os.Open(path); err == nil {
-				f.Close()
+				require.NoError(t, f.Close())
 				t.Skip("current user can read mode 0000")
 			}
 			key, _, err := ComputeKey(pkg, cfg, "build", nil, nil)
@@ -268,18 +277,20 @@ func TestHashFile_DirectoryFails(t *testing.T) {
 
 func TestHashDirectory_SkipsTakumiDir(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "src.go"), []byte("package main"), 0644)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "src.go"), []byte("package main"), 0644))
 	takumiDir := filepath.Join(dir, ".takumi")
-	os.MkdirAll(takumiDir, 0755)
-	os.WriteFile(filepath.Join(takumiDir, "state.json"), []byte("{}"), 0644)
+	require.NoError(t, os.MkdirAll(takumiDir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(takumiDir, "state.json"), []byte("{}"), 0644))
 
 	var buf1 strings.Builder
-	n1, _ := hashDirectory(&buf1, dir, nil)
+	n1, err := hashDirectory(&buf1, dir, nil)
+	require.NoError(t, err)
 
 	// Remove .takumi and hash again — should be the same
-	os.RemoveAll(takumiDir)
+	require.NoError(t, os.RemoveAll(takumiDir))
 	var buf2 strings.Builder
-	n2, _ := hashDirectory(&buf2, dir, nil)
+	n2, err := hashDirectory(&buf2, dir, nil)
+	require.NoError(t, err)
 
 	assert.Equal(t, n1, n2, ".takumi dir should be skipped")
 	assert.Equal(t, buf1.String(), buf2.String())
@@ -287,27 +298,33 @@ func TestHashDirectory_SkipsTakumiDir(t *testing.T) {
 
 func TestWorkspaceKey(t *testing.T) {
 	root := t.TempDir()
-	require.Empty(t, WorkspaceKey(root, ""), "missing workspace manifest")
+	_, err := WorkspaceKey(root, "")
+	require.ErrorIs(t, err, os.ErrNotExist)
+	key := func(versionFile string) string {
+		t.Helper()
+		digest, err := WorkspaceKey(root, versionFile)
+		require.NoError(t, err)
+		require.NotEmpty(t, digest)
+		return digest
+	}
 	write := func(name, contents string) {
 		t.Helper()
 		require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(contents), 0644))
 	}
 	write("takumi.yaml", "workspace: {name: demo}")
-	unpinned := WorkspaceKey(root, "")
-	require.NotEmpty(t, unpinned)
-	require.Empty(t, WorkspaceKey(root, "pins.yaml"), "missing configured pins")
+	unpinned := key("")
+	_, err = WorkspaceKey(root, "pins.yaml")
+	require.ErrorIs(t, err, os.ErrNotExist)
 
 	write("takumi-versions.yaml", "version-set: {packages: {core: 1.0.0}}")
-	pinned := WorkspaceKey(root, "")
-	require.NotEmpty(t, pinned)
+	pinned := key("")
 	require.NotEqual(t, unpinned, pinned)
-	require.Equal(t, pinned, WorkspaceKey(root, "takumi-versions.yaml"))
+	require.Equal(t, pinned, key("takumi-versions.yaml"))
 
 	write("pins.yaml", "version-set: {packages: {core: 2.0.0}}")
-	custom := WorkspaceKey(root, "pins.yaml")
-	require.NotEmpty(t, custom)
+	custom := key("pins.yaml")
 	require.NotEqual(t, pinned, custom)
-	require.Equal(t, pinned, WorkspaceKey(root, ""), "unselected pins do not affect the shared key")
+	require.Equal(t, pinned, key(""), "unselected pins do not affect the shared key")
 }
 
 func TestComputeKeyPreservesArgumentBoundaries(t *testing.T) {
@@ -321,4 +338,13 @@ func TestComputeKeyPreservesArgumentBoundaries(t *testing.T) {
 	require.NotEqual(t, key("a b"), key("a", "b"))
 	require.NotEqual(t, key("a", "b"), key("b", "a"))
 	require.NotEqual(t, key(), key(""))
+}
+
+func TestHashDirectoryPropagatesWriteError(t *testing.T) {
+	pkg, _ := setupPkg(t)
+	reader, writer := io.Pipe()
+	require.NoError(t, reader.Close())
+	_, err := hashDirectory(writer, pkg, nil)
+	require.ErrorIs(t, err, io.ErrClosedPipe)
+	require.NoError(t, writer.Close())
 }

@@ -110,9 +110,6 @@ func phaseHandler(ws *workspace.Info, pkg, phase string) server.ToolHandlerFunc 
 			return gomcp.NewToolResultError(fmt.Sprintf("expected one result for %s in %s, got %d", phase, pkg, len(results))), nil
 		}
 		result := results[0]
-		if !result.CacheHit {
-			_ = executor.RecordMetrics(ws.Root, results)
-		}
 		return phaseResult(result, err), nil
 	}
 }
@@ -135,10 +132,7 @@ func parseNoCache(req gomcp.CallToolRequest) (bool, error) {
 func phaseResult(result executor.Result, err error) *gomcp.CallToolResult {
 	switch {
 	case result.ExitCode != 0:
-		return gomcp.NewToolResultError(fmt.Sprintf("%s failed for %s (exit %d)\n%s",
-			result.Phase, result.Package, result.ExitCode, result.Output))
-	case result.Error != nil:
-		return gomcp.NewToolResultError(result.Error.Error())
+		return gomcp.NewToolResultError(fmt.Sprintf("%v (exit %d)\n%s", err, result.ExitCode, result.Output))
 	case err != nil:
 		return gomcp.NewToolResultError(err.Error())
 	case result.CacheHit:

@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -22,7 +23,7 @@ const resourceLimit = 1 << 20 // 1 MiB
 
 // ReadResource resolves a declared name, never a client-supplied file path.
 // Reopen under the workspace root on every request, including after symlink changes.
-func ReadResource(ws *workspace.Info, name string) (string, error) {
+func ReadResource(ws *workspace.Info, name string) (text string, err error) {
 	res, ok := ws.Config.Workspace.MCP.Resources[name]
 	if !ok {
 		return "", fmt.Errorf("unknown resource %q", name)
@@ -34,7 +35,11 @@ func ReadResource(ws *workspace.Info, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer root.Close()
+	defer func() {
+		if closeErr := root.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("closing resource root: %w", closeErr))
+		}
+	}()
 	// Check before opening so a named pipe cannot block the server.
 	info, err := root.Stat(res.Path)
 	if err != nil {
@@ -47,7 +52,11 @@ func ReadResource(ws *workspace.Info, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
+	defer func() {
+		if closeErr := f.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("closing resource: %w", closeErr))
+		}
+	}()
 	opened, err := f.Stat()
 	if err != nil {
 		return "", err

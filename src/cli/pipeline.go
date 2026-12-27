@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -36,13 +37,25 @@ func runPipeline(cmd *cobra.Command, args []string) error {
 	if !exists {
 		return fmt.Errorf("pipeline %q is not defined", name)
 	}
-	output, _ := cmd.Flags().GetString("output")
+	output, err := cmd.Flags().GetString("output")
+	if err != nil {
+		return fmt.Errorf("reading --output: %w", err)
+	}
 	if output != "text" && output != "json" {
 		return fmt.Errorf("invalid output format %q (expected text or json)", output)
 	}
-	dryRun, _ := cmd.Flags().GetBool("dry-run")
-	yes, _ := cmd.Flags().GetBool("yes")
-	verbose, _ := cmd.Flags().GetBool("verbose")
+	dryRun, err := cmd.Flags().GetBool("dry-run")
+	if err != nil {
+		return fmt.Errorf("reading --dry-run: %w", err)
+	}
+	yes, err := cmd.Flags().GetBool("yes")
+	if err != nil {
+		return fmt.Errorf("reading --yes: %w", err)
+	}
+	verbose, err := cmd.Flags().GetBool("verbose")
+	if err != nil {
+		return fmt.Errorf("reading --verbose: %w", err)
+	}
 
 	order, err := config.PipelineOrder(pipeline)
 	if err != nil {
@@ -177,21 +190,12 @@ func executePipeline(ws *workspace.Info, name string, pipeline config.Pipeline, 
 		stageSummary.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
 		stageSummary.Results = executor.SummarizeResults(results)
 		if len(results) > 0 {
-			var executed []executor.Result
-			allCached := true
+			stageSummary.Status = "cached"
 			for _, result := range results {
 				if !result.CacheHit {
-					allCached = false
-					executed = append(executed, result)
+					stageSummary.Status = "passed"
+					break
 				}
-			}
-			if len(executed) > 0 {
-				_ = executor.RecordMetrics(ws.Root, executed)
-			}
-			if allCached {
-				stageSummary.Status = "cached"
-			} else {
-				stageSummary.Status = "passed"
 			}
 		}
 		if err != nil {
@@ -208,10 +212,7 @@ func executePipeline(ws *workspace.Info, name string, pipeline config.Pipeline, 
 		summary.Error = runErr.Error()
 	}
 	if err := executor.WriteRunSummary(ws.Root, summary); err != nil {
-		if runErr != nil {
-			return summary, fmt.Errorf("%w; writing pipeline summary: %v", runErr, err)
-		}
-		return summary, fmt.Errorf("writing pipeline summary: %w", err)
+		return summary, errors.Join(runErr, fmt.Errorf("writing pipeline summary: %w", err))
 	}
 	return summary, runErr
 }

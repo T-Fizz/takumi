@@ -59,7 +59,9 @@ func runBuildClean(cmd *cobra.Command, args []string) error {
 	}
 
 	cacheStore := cache.NewStore(ws.Root)
-	cacheStore.Clean()
+	if err := cacheStore.Clean(); err != nil {
+		return fmt.Errorf("cleaning build cache: %w", err)
+	}
 
 	fmt.Println(ui.StepDone("Cleaned " + ui.FilePath(buildDir+"/") + " and cache"))
 	return nil
@@ -68,10 +70,22 @@ func runBuildClean(cmd *cobra.Command, args []string) error {
 // runPhaseCommand is shared logic for build/test/run commands.
 func runPhaseCommand(cmd *cobra.Command, args []string, phase string, passthrough ...[]string) error {
 	ws := requireWorkspace()
-	affectedFlag, _ := cmd.Flags().GetBool("affected")
-	noCacheFlag, _ := cmd.Flags().GetBool("no-cache")
-	dryRunFlag, _ := cmd.Flags().GetBool("dry-run")
-	verboseFlag, _ := cmd.Flags().GetBool("verbose")
+	affectedFlag, err := cmd.Flags().GetBool("affected")
+	if err != nil {
+		return fmt.Errorf("reading --affected: %w", err)
+	}
+	noCacheFlag, err := cmd.Flags().GetBool("no-cache")
+	if err != nil {
+		return fmt.Errorf("reading --no-cache: %w", err)
+	}
+	dryRunFlag, err := cmd.Flags().GetBool("dry-run")
+	if err != nil {
+		return fmt.Errorf("reading --dry-run: %w", err)
+	}
+	verboseFlag, err := cmd.Flags().GetBool("verbose")
+	if err != nil {
+		return fmt.Errorf("reading --verbose: %w", err)
+	}
 	var arguments []string
 	if len(passthrough) > 0 {
 		arguments = passthrough[0]
@@ -125,19 +139,6 @@ func runPhaseCommand(cmd *cobra.Command, args []string, phase string, passthroug
 		NoCache:   noCacheFlag,
 		Verbose:   verboseFlag,
 	})
-
-	// Record metrics for non-cached results
-	if len(results) > 0 {
-		var executed []executor.Result
-		for _, r := range results {
-			if !r.CacheHit {
-				executed = append(executed, r)
-			}
-		}
-		if len(executed) > 0 {
-			executor.RecordMetrics(ws.Root, executed)
-		}
-	}
 
 	// Print summary
 	fmt.Println()

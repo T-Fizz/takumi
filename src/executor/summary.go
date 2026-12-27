@@ -2,6 +2,7 @@ package executor
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -113,7 +114,7 @@ func SummaryPath(wsRoot, runID string) string {
 }
 
 // WriteRunSummary atomically persists a run summary.
-func WriteRunSummary(wsRoot string, summary RunSummary) error {
+func WriteRunSummary(wsRoot string, summary RunSummary) (err error) {
 	path := SummaryPath(wsRoot, summary.RunID)
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -129,13 +130,16 @@ func WriteRunSummary(wsRoot string, summary RunSummary) error {
 		return fmt.Errorf("creating temporary run summary: %w", err)
 	}
 	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
+	defer func() {
+		if err != nil {
+			if removeErr := os.Remove(tmpPath); removeErr != nil && !os.IsNotExist(removeErr) {
+				err = errors.Join(err, fmt.Errorf("cleaning up temporary summary: %w", removeErr))
+			}
+		}
+	}()
+	_, writeErr := tmp.Write(data)
+	if err := errors.Join(writeErr, tmp.Close()); err != nil {
 		return fmt.Errorf("writing run summary: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("closing run summary: %w", err)
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
 		return fmt.Errorf("publishing run summary: %w", err)

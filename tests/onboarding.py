@@ -89,7 +89,7 @@ esac
         run(*add)
         subprocess.run([client,"mcp","remove","takumi"],env=env,cwd=home,check=True)
         print("Installed Codex CLI registration verified in temporary home")
-    def mcp_session(calls, *flags):
+    def mcp_session(calls, *flags, expected_warning=None):
         initialize = {
             "protocolVersion": "2024-11-05",
             "capabilities": {},
@@ -108,6 +108,8 @@ esac
             input="\n".join(lines) + "\n",
             cwd=home, env=env, text=True, capture_output=True, timeout=15, check=True,
         )
+        if expected_warning:
+            assert expected_warning in reply.stderr, reply.stderr
         responses = [json.loads(line) for line in reply.stdout.splitlines()]
         messages = {message["id"]: message for message in responses}
         assert messages["init"]["result"]["protocolVersion"]
@@ -190,3 +192,25 @@ phases:
     assert "error" in messages["deploy"]
     assert not (home / "deployed").exists()
     print("Uncached phases, MCP tools, resources and profile restrictions passed")
+
+    # Block writes with directories so these checks also work as root.
+    cache_entry = home / ".takumi/cache/app.build.json"
+    cache_entry.unlink()
+    cache_entry.mkdir()
+    result = subprocess.run(
+        [binary, "build"], cwd=home, env=env, text=True, capture_output=True, timeout=15, check=True,
+    )
+    assert "Could not read cache entry" in result.stderr, result.stderr
+    assert "Could not cache successful phase" in result.stderr, result.stderr
+    assert builds.read_text() == "built\nbuilt\nbuilt\n"
+
+    metrics = home / ".takumi/metrics.json"
+    metrics.unlink()
+    metrics.mkdir()
+    messages = mcp_session(
+        [("path", "tools/call", {"name": "takumi_roadmap", "arguments": {}})],
+        "--agent", "reader", expected_warning="Could not record phase metrics",
+    )
+    assert messages["path"]["result"]["content"][0]["text"] == "ROADMAP.md\n"
+    assert metrics.is_dir()
+    print("Cache and metrics warnings preserved command output and MCP stdio")

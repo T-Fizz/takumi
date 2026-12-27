@@ -396,7 +396,8 @@ func TestHandleBuild_RecordsMetrics(t *testing.T) {
 	metricsPath := filepath.Join(dir, ".takumi", "metrics.json")
 	assert.FileExists(t, metricsPath)
 
-	data, _ := os.ReadFile(metricsPath)
+	data, err := os.ReadFile(metricsPath)
+	require.NoError(t, err)
 	var metrics executor.MetricsFile
 	require.NoError(t, json.Unmarshal(data, &metrics))
 	assert.NotEmpty(t, metrics.Runs)
@@ -1257,7 +1258,8 @@ func TestBuildThenTest_SameWorkspace(t *testing.T) {
 
 	// Verify metrics recorded both phases
 	metricsPath := filepath.Join(dir, ".takumi", "metrics.json")
-	data, _ := os.ReadFile(metricsPath)
+	data, err := os.ReadFile(metricsPath)
+	require.NoError(t, err)
 	var metrics executor.MetricsFile
 	require.NoError(t, json.Unmarshal(data, &metrics))
 	assert.GreaterOrEqual(t, len(metrics.Runs), 2)

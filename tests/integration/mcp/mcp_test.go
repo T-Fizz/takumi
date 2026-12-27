@@ -86,9 +86,8 @@ func newTranscript(t *testing.T, name string) *transcript {
 	f, err := os.Create(path)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		f.Close()
-		abs, _ := filepath.Abs(path)
-		t.Logf("Transcript written to: %s", abs)
+		require.NoError(t, f.Close())
+		t.Logf("Transcript written to %s", path)
 	})
 	tr := &transcript{f: f}
 	tr.writef("# %s", name)

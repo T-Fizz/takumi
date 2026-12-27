@@ -226,19 +226,6 @@ func handlePhase(_ context.Context, request gomcp.CallToolRequest, phase string)
 		return gomcp.NewToolResultError(execErr.Error()), nil
 	}
 
-	// Record metrics for non-cached results
-	if len(results) > 0 {
-		var executed []executor.Result
-		for _, r := range results {
-			if !r.CacheHit {
-				executed = append(executed, r)
-			}
-		}
-		if len(executed) > 0 {
-			executor.RecordMetrics(ws.Root, executed)
-		}
-	}
-
 	var b strings.Builder
 	var passed, failed, cached int
 	var failedLogs []string
@@ -301,6 +288,7 @@ func handlePhase(_ context.Context, request gomcp.CallToolRequest, phase string)
 	}
 
 	if execErr != nil {
+		fmt.Fprintln(&b, execErr)
 		return gomcp.NewToolResultError(b.String()), nil
 	}
 	return gomcp.NewToolResultText(b.String()), nil

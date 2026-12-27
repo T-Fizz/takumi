@@ -34,7 +34,7 @@ keys. Keys are computed in topological order so that dependency changes cascade
 automatically.
 var TakumiVersion = "dev"
 func ComputeKey(pkgDir, configPath, phase string, depKeys map[string]string, ignore []string, ...) (string, int, error)
-func WorkspaceKey(root, versionFile string) string
+func WorkspaceKey(root, versionFile string) (string, error)
 type Entry struct{ ... }
 type Store struct{ ... }
     func NewStore(wsRoot string) *Store
@@ -96,7 +96,7 @@ const RunSummarySchemaVersion = 1
 func NewRunID() string
 func RecordMetrics(wsRoot string, results []Result) error
 func SummaryPath(wsRoot, runID string) string
-func WriteRunSummary(wsRoot string, summary RunSummary) error
+func WriteRunSummary(wsRoot string, summary RunSummary) (err error)
 type CacheStatus struct{ ... }
 type MetricsEntry struct{ ... }
 type MetricsFile struct{ ... }
@@ -138,7 +138,7 @@ Package mcp provides a Model Context Protocol server that exposes takumi
 workspace operations as tools for AI agents.
 func NewServer() *server.MCPServer
 func NewWorkspaceServer(agent string) (*server.MCPServer, error)
-func ReadResource(ws *workspace.Info, name string) (string, error)
+func ReadResource(ws *workspace.Info, name string) (text string, err error)
 func ValidateConfig(ws *workspace.Info) error
 ```
 

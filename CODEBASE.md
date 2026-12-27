@@ -367,7 +367,7 @@ type Store struct {
 | `(s *Store) Lookup(pkg, phase string)` | Package name, phase | `*Entry` (nil on miss) | Reads `<pkg>.<phase>.json` from cache dir. Returns nil on any error or corrupt JSON. |
 | `(s *Store) Write(entry *Entry)` | Cache entry | `error` | Creates cache dir if needed. Writes indented JSON to `<pkg>.<phase>.json`. |
 | `(s *Store) Clean()` | — | `error` | `os.RemoveAll` on cache directory. |
-| `WorkspaceKey(root, versionFile)` | Root and version set path | `string` | Hashes the Takumi version, platform, workspace manifest and version pins. |
+| `WorkspaceKey(root, versionFile)` | Root and version set path | `(string, error)` | Hashes the Takumi version, platform, workspace manifest and version pins. |
 | `ComputeKey` | Package path, config, phase, dependency keys, ignored directories and arguments | `(string, int, error)` | Returns the package digest and number of files hashed. |
 
 ### Cache Key Composition

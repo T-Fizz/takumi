@@ -76,9 +76,9 @@ func TestBypassSkipsHashingAndLookup(t *testing.T) {
 			}
 			plan, err := PlanPhase(ws, opts)
 			require.NoError(t, err)
-			plan.keys["lib"] = func() (string, int) {
+			plan.keys["lib"] = func() CacheStatus {
 				t.Fatal("disabled phase tried to hash a dependency")
-				return "", 0
+				return CacheStatus{}
 			}
 			plan.store = nil // any lookup would panic
 			status := plan.Lookup("app")
@@ -103,4 +103,30 @@ func TestFailedPhaseIsNeverCached(t *testing.T) {
 		require.Equal(t, 7, results[0].ExitCode)
 	}
 	require.NoFileExists(t, filepath.Join(ws.Root, ".takumi/cache/app.build.json"))
+}
+
+func TestCacheErrorIdentifiesTransitiveInput(t *testing.T) {
+	ws := cacheWorkspace(t)
+	require.NoError(t, os.Remove(filepath.Join(ws.Root, "core/takumi-pkg.yaml")))
+	plan, err := PlanPhase(ws, RunOptions{Phase: "build"})
+	require.NoError(t, err)
+
+	status := plan.Lookup("app")
+	require.ErrorIs(t, status.Err, os.ErrNotExist)
+	require.Contains(t, status.Reason, "lib")
+	require.Contains(t, status.Reason, "core")
+	require.Empty(t, status.Key)
+	require.False(t, status.Hit)
+}
+
+func TestRunPreservesCommandAndSummaryFailures(t *testing.T) {
+	ws := cacheWorkspace(t)
+	ws.Packages["app"].Config.Phases["build"].Commands = []string{"exit 7"}
+	require.NoError(t, os.WriteFile(filepath.Join(ws.Root, ".takumi/runs"), []byte("blocked"), 0644))
+	results, err := Run(ws, RunOptions{Phase: "build", Packages: []string{"app"}, NoCache: true})
+	require.ErrorContains(t, err, "writing run summary")
+	require.ErrorContains(t, err, "exit status 7")
+	require.Len(t, results, 1)
+	require.ErrorIs(t, err, results[0].Error)
+	require.Equal(t, 7, results[0].ExitCode)
 }

@@ -5,6 +5,7 @@ package executor
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -72,14 +73,16 @@ func Run(ws *workspace.Info, opts RunOptions) (results []Result, runErr error) {
 	if opts.Stage != "" && (opts.Stage == "." || opts.Stage == ".." || filepath.Base(opts.Stage) != opts.Stage) {
 		return nil, fmt.Errorf("invalid stage name %q", opts.Stage)
 	}
-	if !opts.SkipSummary {
-		defer func() {
-			summary := NewPhaseRunSummary(opts, results, runErr, started, time.Now())
-			if err := WriteRunSummary(ws.Root, summary); err != nil && runErr == nil {
-				runErr = fmt.Errorf("writing run summary: %w", err)
-			}
-		}()
-	}
+	defer func() {
+		recordExecutedPhases(ws.Root, results)
+		if opts.SkipSummary {
+			return
+		}
+		summary := NewPhaseRunSummary(opts, results, runErr, started, time.Now())
+		if err := WriteRunSummary(ws.Root, summary); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("writing run summary: %w", err))
+		}
+	}()
 
 	plan, err := PlanPhase(ws, opts)
 	if err != nil {
@@ -93,7 +96,10 @@ func Run(ws *workspace.Info, opts RunOptions) (results []Result, runErr error) {
 
 		// Check for failures — stop if any package in this level failed
 		for _, r := range results {
-			if r.Error != nil || r.ExitCode != 0 {
+			if r.Error != nil {
+				return allResults, fmt.Errorf("phase %q failed for package %q: %w", opts.Phase, r.Package, r.Error)
+			}
+			if r.ExitCode != 0 {
 				return allResults, fmt.Errorf("phase %q failed for package %q", opts.Phase, r.Package)
 			}
 		}
@@ -125,6 +131,9 @@ func runCached(ws *workspace.Info, name string, opts RunOptions, plan *PhasePlan
 		return runPhase(ws, name, opts)
 	}
 	status := plan.Lookup(name)
+	if status.Err != nil {
+		ui.Log.Warn("Running without cache", "package", name, "phase", opts.Phase, "error", status.Err)
+	}
 	if status.Hit {
 		return Result{
 			Package:  name,
@@ -137,25 +146,28 @@ func runCached(ws *workspace.Info, name string, opts RunOptions, plan *PhasePlan
 
 	result := runPhase(ws, name, opts)
 	if status.Key != "" && result.Error == nil && result.ExitCode == 0 {
-		_ = plan.store.Write(&cache.Entry{
+		entry := &cache.Entry{
 			Key:        status.Key,
 			Package:    name,
 			Phase:      opts.Phase,
 			Timestamp:  time.Now().Format(time.RFC3339),
 			DurationMs: result.Duration.Milliseconds(),
 			FileCount:  status.FileCount,
-		})
+		}
+		if err := plan.store.Write(entry); err != nil {
+			ui.Log.Warn("Could not cache successful phase", "package", name, "phase", opts.Phase, "error", err)
+		}
 	}
 	return result
 }
 
 // runPhase executes all commands for a single phase of a single package.
-func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) Result {
+func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) (result Result) {
 	pkg := ws.Packages[pkgName]
 	phase := opts.Phase
 	start := time.Now()
 
-	result := Result{
+	result = Result{
 		Package: pkgName,
 		Phase:   phase,
 		Stage:   opts.Stage,
@@ -175,7 +187,11 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) Result {
 	if opts.Stage != "" {
 		logDir = filepath.Join(logDir, opts.Stage)
 	}
-	os.MkdirAll(logDir, 0755)
+	if err := os.MkdirAll(logDir, 0755); err != nil {
+		result.Error = fmt.Errorf("creating log file directory: %w", err)
+		result.Duration = time.Since(start)
+		return result
+	}
 	logPath := filepath.Join(logDir, fmt.Sprintf("%s.%s.log", pkgName, phase))
 	logFile, err := os.Create(logPath)
 	if err != nil {
@@ -183,15 +199,22 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) Result {
 		result.Duration = time.Since(start)
 		return result
 	}
-	defer logFile.Close()
+	defer func() {
+		if err := logFile.Close(); err != nil {
+			result.Error = errors.Join(result.Error, fmt.Errorf("closing phase log: %w", err))
+		}
+	}()
 	result.LogFile = logPath
-	_ = updateLatestLog(logRoot, logPath, pkgName, phase)
+	if err := updateLatestLog(logRoot, logPath, pkgName, phase); err != nil {
+		ui.Log.Warn("Could not update latest log link", "log", logPath, "error", err)
+	}
 
-	// Write header to log
-	fmt.Fprintf(logFile, "# takumi %s %s\n", phase, pkgName)
-	fmt.Fprintf(logFile, "# started: %s\n", start.Format(time.RFC3339))
-	fmt.Fprintf(logFile, "# run: %s\n", opts.RunID)
-	fmt.Fprintf(logFile, "# cwd: %s\n\n", pkg.Dir)
+	if _, err := fmt.Fprintf(logFile, "# takumi %s %s\n# started: %s\n# run: %s\n# cwd: %s\n\n",
+		phase, pkgName, start.Format(time.RFC3339), opts.RunID, pkg.Dir); err != nil {
+		result.Error = fmt.Errorf("writing phase log header: %w", err)
+		result.Duration = time.Since(start)
+		return result
+	}
 
 	// Build env vars
 	env := os.Environ()
@@ -209,7 +232,9 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) Result {
 	stdout, stderr := phaseWriters(opts, pkgName, logFile, tail, &captured)
 
 	runCommand := func(cmdStr string, passArguments bool) error {
-		fmt.Fprintf(logFile, "$ %s\n", formatLoggedCommand(cmdStr, passArguments, opts.Arguments))
+		if _, err := fmt.Fprintf(logFile, "$ %s\n", formatLoggedCommand(cmdStr, passArguments, opts.Arguments)); err != nil {
+			return fmt.Errorf("logging phase command: %w", err)
+		}
 
 		script := cmdStr
 		shellArgs := []string{"-c", script}
@@ -233,42 +258,38 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) Result {
 			if cmd.ProcessState != nil {
 				result.ExitCode = cmd.ProcessState.ExitCode()
 			}
-			result.Error = err
-			result.Duration = time.Since(start)
-			result.Output = captured.String()
 			result.OutputExcerpt = strings.TrimSpace(tail.String())
 			result.Diagnostic = diagnoseFailure(result.OutputExcerpt)
-
-			fmt.Fprintf(logFile, "\n# exit code: %d\n", result.ExitCode)
-			fmt.Fprintf(logFile, "# duration: %s\n", result.Duration)
 			return err
 		}
-		fmt.Fprintln(logFile)
+		if _, err := fmt.Fprintln(logFile); err != nil {
+			return fmt.Errorf("writing phase log: %w", err)
+		}
 		return nil
 	}
 
-	// Run commands: pre → commands → post. Opaque passthrough arguments
-	// are intentionally applied only to the main commands.
-	for _, cmdStr := range phaseConfig.Pre {
-		if err := runCommand(cmdStr, false); err != nil {
-			return result
+	// Only the main commands receive passthrough arguments.
+	runGroup := func(commands []string, passArguments bool) error {
+		for _, command := range commands {
+			if err := runCommand(command, passArguments); err != nil {
+				return err
+			}
 		}
+		return nil
 	}
-	for _, cmdStr := range phaseConfig.Commands {
-		if err := runCommand(cmdStr, true); err != nil {
-			return result
-		}
+	result.Error = runGroup(phaseConfig.Pre, false)
+	if result.Error == nil {
+		result.Error = runGroup(phaseConfig.Commands, true)
 	}
-	for _, cmdStr := range phaseConfig.Post {
-		if err := runCommand(cmdStr, false); err != nil {
-			return result
-		}
+	if result.Error == nil {
+		result.Error = runGroup(phaseConfig.Post, false)
 	}
 
 	result.Output = captured.String()
 	result.Duration = time.Since(start)
-	fmt.Fprintf(logFile, "# exit code: 0\n")
-	fmt.Fprintf(logFile, "# duration: %s\n", result.Duration)
+	if _, err := fmt.Fprintf(logFile, "\n# exit code: %d\n# duration: %s\n", result.ExitCode, result.Duration); err != nil {
+		result.Error = errors.Join(result.Error, fmt.Errorf("writing phase log footer: %w", err))
+	}
 	return result
 }
 
@@ -451,6 +472,23 @@ type MetricsFile struct {
 	Runs []MetricsEntry `json:"runs"`
 }
 
+// Metrics are optional. Report a storage failure without changing the command
+// outcome, especially for side effects that cannot safely be retried.
+func recordExecutedPhases(root string, results []Result) {
+	var executed []Result
+	for _, result := range results {
+		if !result.CacheHit && result.LogFile != "" {
+			executed = append(executed, result)
+		}
+	}
+	if len(executed) == 0 {
+		return
+	}
+	if err := RecordMetrics(root, executed); err != nil {
+		ui.Log.Warn("Could not record phase metrics", "phase", executed[0].Phase, "error", err)
+	}
+}
+
 // RecordMetrics appends results to .takumi/metrics.json.
 func RecordMetrics(wsRoot string, results []Result) error {
 	metricsPath := filepath.Join(wsRoot, workspace.MarkerDir, "metrics.json")
@@ -458,8 +496,11 @@ func RecordMetrics(wsRoot string, results []Result) error {
 	var metrics MetricsFile
 	if data, err := os.ReadFile(metricsPath); err == nil {
 		if err := json.Unmarshal(data, &metrics); err != nil {
-			metrics = MetricsFile{} // reset on corrupt data
+			ui.Log.Warn("Resetting invalid metrics file", "path", metricsPath, "error", err)
+			metrics = MetricsFile{}
 		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("reading metrics: %w", err)
 	}
 
 	for _, r := range results {

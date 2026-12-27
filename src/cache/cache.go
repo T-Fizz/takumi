@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,19 +16,21 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/tfitz/takumi/src/ui"
 )
 
 // TakumiVersion is set once by the CLI at startup from the release version.
 var TakumiVersion = "dev"
 
 // WorkspaceKey covers inputs shared by all packages, including packages in
-// subdirectories. An empty key disables reuse if an input cannot be read.
-func WorkspaceKey(root, versionFile string) string {
+// subdirectories. Only the default version file may be absent.
+func WorkspaceKey(root, versionFile string) (string, error) {
 	h := sha256.New()
 	fmt.Fprintf(h, "takumi:%s:%s:%s\n", TakumiVersion, runtime.GOOS, runtime.GOARCH)
 	cfg, err := hashFile(filepath.Join(root, "takumi.yaml"))
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("hashing workspace manifest: %w", err)
 	}
 	fmt.Fprintf(h, "workspace:%s\n", cfg)
 
@@ -37,10 +40,10 @@ func WorkspaceKey(root, versionFile string) string {
 	}
 	pins, err := hashFile(filepath.Join(root, versionFile))
 	if err != nil && (!optional || !os.IsNotExist(err)) {
-		return ""
+		return "", fmt.Errorf("hashing version set: %w", err)
 	}
 	fmt.Fprintf(h, "versions:%s\n", pins)
-	return hex.EncodeToString(h.Sum(nil))
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // Entry records the cache state for one (package, phase) pair.
@@ -66,12 +69,17 @@ func NewStore(wsRoot string) *Store {
 // Lookup reads the stored cache entry for (pkg, phase).
 // Returns nil on miss, corrupt data, or any read error.
 func (s *Store) Lookup(pkg, phase string) *Entry {
-	data, err := os.ReadFile(s.entryPath(pkg, phase))
+	path := s.entryPath(pkg, phase)
+	data, err := os.ReadFile(path)
 	if err != nil {
+		if !os.IsNotExist(err) {
+			ui.Log.Warn("Could not read cache entry", "error", err)
+		}
 		return nil
 	}
 	var entry Entry
 	if err := json.Unmarshal(data, &entry); err != nil {
+		ui.Log.Warn("Ignoring invalid cache entry", "path", path, "error", err)
 		return nil
 	}
 	return &entry
@@ -156,11 +164,11 @@ func hashFile(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
 	h := sha256.New()
 	fmt.Fprintf(h, "mode:%o\n", info.Mode().Perm())
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
+	_, readErr := io.Copy(h, f)
+	if err := errors.Join(readErr, f.Close()); err != nil {
+		return "", fmt.Errorf("hashing %s: %w", path, err)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
@@ -195,13 +203,17 @@ func hashDirectory(w io.Writer, pkgDir string, ignore []string) (int, error) {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(w, "link:%q:%q\n", rel, target)
+			if _, err := fmt.Fprintf(w, "link:%q:%q\n", rel, target); err != nil {
+				return err
+			}
 		}
 		digest, err := hashFile(path)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(w, "file:%q:%s\n", rel, digest)
+		if _, err := fmt.Fprintf(w, "file:%q:%s\n", rel, digest); err != nil {
+			return err
+		}
 		count++
 		return nil
 	})
