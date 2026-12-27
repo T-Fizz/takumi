@@ -43,18 +43,56 @@ func TestResourceReadsLiveFile(t *testing.T) {
 	require.NotNil(t, read(uri)["error"])
 	outside := filepath.Join(t.TempDir(), "external")
 	require.NoError(t, os.WriteFile(outside, []byte("private"), 0644))
-	if err := os.Symlink(outside, "ROADMAP.md"); err == nil {
-		require.NotNil(t, read(uri)["error"])
-	}
+	t.Run("symlink outside workspace", func(t *testing.T) {
+		if err := os.Symlink(outside, "ROADMAP.md"); err != nil {
+			t.Skipf("cannot create symlink: %v", err)
+		}
+		response := read(uri)
+		require.NotNil(t, response["error"])
+		require.Nil(t, response["result"])
+	})
 }
 
 func TestResourceRejectsInvalidFiles(t *testing.T) {
 	setupWorkspace(t)
-	require.NoError(t, os.WriteFile("oversize", make([]byte, resourceLimit+1), 0644))
 	require.NoError(t, os.WriteFile("binary", []byte{0xff}, 0644))
-	for _, path := range []string{"../file", "/etc/hosts", "missing", "oversize", "binary", "my-pkg"} {
+	require.NoError(t, os.WriteFile("nul", []byte("before\x00after"), 0644))
+	for _, path := range []string{"../file", "/etc/hosts", "missing", "binary", "nul", "my-pkg"} {
 		require.NoError(t, os.WriteFile("takumi.yaml", []byte(strings.Replace(resourceWorkspace, "ROADMAP.md", path, 1)), 0644))
 		_, err := NewWorkspaceServer("")
 		require.ErrorContains(t, err, "workspace.mcp.resources.roadmap")
+		switch path {
+		case "../file", "/etc/hosts":
+			require.ErrorContains(t, err, "workspace-relative")
+		case "binary", "nul":
+			require.ErrorContains(t, err, "UTF-8")
+		case "my-pkg":
+			require.ErrorContains(t, err, "regular file")
+		}
 	}
+}
+
+func TestResourceTextSizeBoundary(t *testing.T) {
+	setupWorkspace(t)
+	cfg := strings.Replace(resourceWorkspace, "ROADMAP.md", "notes.txt", 1)
+	require.NoError(t, os.WriteFile("takumi.yaml", []byte(cfg), 0644))
+	const oneMiB = 1 << 20
+	body := strings.Repeat("a", oneMiB)
+	require.NoError(t, os.WriteFile("notes.txt", []byte(body), 0644))
+	s, err := NewWorkspaceServer("")
+	require.NoError(t, err)
+	params := map[string]any{"uri": "takumi://workspace/roadmap"}
+	r := rpc(t, s, "resources/read", params)
+	require.Nil(t, r["error"])
+	item := r["result"].(map[string]any)["contents"].([]any)[0].(map[string]any)
+	require.Equal(t, "text/plain", item["mimeType"])
+	require.Equal(t, body, item["text"])
+
+	// A file may grow after registration. Check both a live read and startup.
+	require.NoError(t, os.WriteFile("notes.txt", []byte(body+"b"), 0644))
+	r = rpc(t, s, "resources/read", params)
+	require.NotNil(t, r["error"])
+	require.Nil(t, r["result"])
+	_, err = NewWorkspaceServer("")
+	require.ErrorContains(t, err, "exceeds 1 MiB")
 }

@@ -59,3 +59,25 @@ func TestProfileValidation(t *testing.T) {
 		require.ErrorContains(t, err, "workspace.mcp.agents")
 	}
 }
+
+func TestProfileParseErrorDoesNotGrantValidation(t *testing.T) {
+	setupWorkspace(t)
+	cfg := profileConfig + "      auditor:\n        tools: [takumi_validate, takumi_build]\n"
+	require.NoError(t, os.WriteFile("takumi.yaml", []byte(cfg), 0644))
+	require.NoError(t, os.WriteFile("ROADMAP.md", []byte("priorities"), 0644))
+	require.NoError(t, os.WriteFile("takumi-pkg.yaml", []byte(customPackage), 0644))
+	require.NoError(t, os.WriteFile("my-pkg/takumi-pkg.yaml", []byte("package: ["), 0644))
+
+	reader, err := NewWorkspaceServer("reader")
+	require.NoError(t, err)
+	require.Empty(t, reader.ListTools())
+	require.NotNil(t, rpc(t, reader, "tools/call", map[string]any{"name": "takumi_validate"})["error"])
+
+	auditor, err := NewWorkspaceServer("auditor")
+	require.NoError(t, err)
+	require.Len(t, auditor.ListTools(), 1)
+	text, failed := toolCall(t, auditor, "takumi_validate", nil)
+	require.True(t, failed)
+	require.Contains(t, text, "parse error")
+	require.Contains(t, text, "my-pkg")
+}

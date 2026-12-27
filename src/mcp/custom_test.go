@@ -41,7 +41,7 @@ phases:
     commands: ['echo tested']
     mcp: {name: test_subscriptions, description: Run subscription tests}
   broken:
-    commands: ['echo broken >&2 && exit 7']
+    commands: ['echo missing-invoice >&2 && exit 7']
     mcp: {name: broken, description: Simulate failure}
   deploy:
     commands: ['touch deployed']
@@ -62,6 +62,7 @@ phases:
 	listing := rpc(t, s, "tools/list", map[string]any{})
 	require.Nil(t, listing["error"])
 	require.Equal(t, true, toolByName(t, listing, "takumi_roadmap")["annotations"].(map[string]any)["readOnlyHint"])
+	require.Equal(t, false, toolByName(t, listing, "takumi_test_subscriptions")["annotations"].(map[string]any)["readOnlyHint"])
 	for range 2 {
 		text, failed := toolCall(t, s, "takumi_roadmap", nil)
 		require.False(t, failed)
@@ -74,16 +75,36 @@ phases:
 	text, failed := toolCall(t, s, "takumi_test_subscriptions", nil)
 	require.False(t, failed)
 	require.Contains(t, text, "tested")
-	text, _ = toolCall(t, s, "takumi_test_subscriptions", nil)
+	text, failed = toolCall(t, s, "takumi_test_subscriptions", nil)
+	require.False(t, failed)
 	require.Contains(t, text, "Cached")
-	text, _ = toolCall(t, s, "takumi_test_subscriptions", map[string]any{"no_cache": true})
-	require.Contains(t, text, "tested")
+	text, failed = toolCall(t, s, "takumi_test_subscriptions", map[string]any{"no_cache": true})
+	require.False(t, failed)
+	require.Equal(t, "tested\n", text)
 	text, failed = toolCall(t, s, "takumi_broken", nil)
 	require.True(t, failed)
 	require.Contains(t, text, "exit 7")
-	require.Contains(t, text, "broken")
+	require.Contains(t, text, "missing-invoice")
 	require.NoFileExists(t, "deployed")
 	require.NoFileExists(t, "my-pkg/unexpected")
+}
+
+func TestCustomToolWithoutOutputRunsEveryTime(t *testing.T) {
+	setupWorkspace(t)
+	// Keep the execution count outside hashed inputs so the first invocation
+	// cannot invalidate its own cache entry.
+	cfg := strings.Replace(customPackage, "echo docs/ROADMAP.md", "echo ran >> .takumi/invocations", 1)
+	require.NoError(t, os.WriteFile("takumi-pkg.yaml", []byte(cfg), 0644))
+	s, err := NewWorkspaceServer("")
+	require.NoError(t, err)
+	for range 2 {
+		text, failed := toolCall(t, s, "takumi_roadmap", nil)
+		require.False(t, failed)
+		require.Contains(t, text, "completed")
+	}
+	data, err := os.ReadFile(".takumi/invocations")
+	require.NoError(t, err)
+	require.Equal(t, "ran\nran\n", string(data))
 }
 
 func TestCustomToolBoundsOutput(t *testing.T) {
