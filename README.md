@@ -1,204 +1,126 @@
 # 匠 Takumi
 
-An AI-aware, language-agnostic workspace builder.
-
-Takumi runs user-defined shell commands, manages optional per-package runtime environments, builds a dependency DAG for parallel execution, and generates an operator prompt (`.takumi/TAKUMI.md`) that teaches AI agents how to use your workspace correctly.
+Takumi runs the build and test commands you define in each repo. For example, `takumi test` can run `go test ./...` in a Go service and `npm test` in a web client.
 
 ## Install
 
-### Homebrew (macOS/Linux)
+Install once with Homebrew on macOS or Linux.
 
-```bash
+```sh
 brew install T-Fizz/tap/takumi
 ```
 
-### Shell installer (macOS/Linux)
+## Set up a repo
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/T-Fizz/takumi/main/install.sh | sh
-```
+At the root of an existing repo, run `takumi init` and choose **Skip** when prompted.
 
-Installs to `/usr/local/bin` (or `~/.local/bin` if not writable). Override with `TAKUMI_INSTALL_DIR`:
+For a new project, run `takumi init --root my-project`, choose **Skip**, then `cd my-project`.
 
-```bash
-TAKUMI_INSTALL_DIR=~/.bin curl -fsSL https://raw.githubusercontent.com/T-Fizz/takumi/main/install.sh | sh
-```
-
-### Manual download
-
-Grab a prebuilt binary from [Releases](https://github.com/T-Fizz/takumi/releases) and place it on your PATH.
-
-Both Homebrew and the shell installer create a `t` shorthand symlink automatically.
-
-### Uninstall
-
-```bash
-# Homebrew
-brew uninstall takumi
-
-# Shell installer
-curl -fsSL https://raw.githubusercontent.com/T-Fizz/takumi/main/uninstall.sh | sh
-```
-
-## Quick Start
-
-```bash
-# Create a new project (picks your AI agent interactively)
-takumi init --root my-project
-cd my-project
-
-# Or initialize in an existing directory
-cd existing-project
-takumi init
-```
-
-Edit `takumi-pkg.yaml` with your build commands, then:
-
-```bash
-t build                       # Build in dependency order
-t test                        # Run tests
-t status                      # Workspace dashboard
-```
-
-Unchanged packages are automatically skipped via content-addressed caching.
-
-## Features
-
-- **User-defined phases** — `build`, `test`, `lint`, `deploy`, or any custom phase with shell commands
-- **Dependency DAG** — packages declare dependencies; Takumi auto-resolves build order
-- **Parallel execution** — independent packages run concurrently within each dependency level
-- **Content-addressed caching** — SHA-256 of source files + config + dependency keys; incremental builds
-- **Runtime isolation** — optional per-package environments (virtualenv, nvm, etc.) with `{{env_dir}}` substitution
-- **MCP server** — Model Context Protocol server for direct AI agent integration (`takumi mcp serve`)
-- **Multi-agent support** — operator prompt works with Claude, Cursor, Copilot, Windsurf, Cline, and Kiro
-- **Source tracking** — clone and sync external git repositories into the workspace
-- **Version pinning** — centralized dependency version sets with configurable strategies
-- **LLM code review** — `takumi review` runs code review via Anthropic or OpenAI, outputs structured markdown
-
-## The Operator Prompt
-
-During `takumi init`, Takumi generates `.takumi/TAKUMI.md` — a workspace-specific instruction set that teaches AI agents:
-
-- Which commands to use (`takumi build`, not `go build`)
-- The recommended workflow (status → affected → build → test)
-- When raw tools are appropriate (REPLs, git, no workspace yet)
-- How to handle failures (read logs → fix → rebuild)
-- Environment management (edit manifest → `takumi env setup`)
-
-This is a static file, not a running service. Any AI agent that reads it gets the same guidance.
-
-## AI Agent Setup
-
-Pass `--agent <name>` during init (or pick interactively). Takumi creates the agent's config file with a pointer to `.takumi/TAKUMI.md`:
-
-| Agent | Config File | Flag |
-|-------|-------------|------|
-| Claude Code | `CLAUDE.md` | `--agent claude` |
-| Cursor | `.cursor/rules` | `--agent cursor` |
-| GitHub Copilot | `.github/copilot-instructions.md` | `--agent copilot` |
-| Windsurf | `.windsurfrules` | `--agent windsurf` |
-| Cline | `.clinerules` | `--agent cline` |
-| Kiro | `AGENTS.md` | `--agent kiro` |
-
-All agents get the same operator prompt content. If a config file already exists, Takumi appends the include line without overwriting your existing rules.
-
-## MCP Server
-
-For agents that support the Model Context Protocol (MCP), Takumi exposes workspace operations as tools — no copy-paste needed.
-
-```bash
-# Register globally for all Claude Code sessions
-takumi mcp install
-
-# Or add .mcp.json to your project root for per-project setup
-```
-
-```json
-{
-  "mcpServers": {
-    "takumi": {
-      "command": "takumi",
-      "args": ["mcp", "serve"]
-    }
-  }
-}
-```
-
-Available tools: `takumi_status`, `takumi_build`, `takumi_test`, `takumi_affected`, `takumi_validate`, `takumi_graph`. Build/test output goes to log files — tool results return summaries and paths to keep token usage low.
-
-## Workflow
-
-```bash
-t status                      # 1. Understand workspace state
-t affected --since main       # 2. Scope what changed
-t build --affected            # 3. Build only what changed
-t test --affected             # 4. Test only what changed
-# On failure → read .takumi/logs/ → fix → repeat from 3
-```
-
-## Multi-Package Example
+Replace the sample commands in `takumi-pkg.yaml`. A Go module can use these phases.
 
 ```yaml
-# lib/takumi-pkg.yaml
-package:
-  name: lib
-  version: 1.0.0
 phases:
   build:
     commands:
       - go build ./...
-
-# api/takumi-pkg.yaml
-package:
-  name: api
-  version: 2.0.0
-dependencies:
-  - lib
-phases:
-  build:
+  test:
     commands:
-      - go build -o ../../build/api .
-  deploy:
-    commands:
-      - fly deploy
+      - go test ./...
 ```
 
-```bash
-t graph                       # See dependency order
-t build                       # lib builds first, then api
-t deploy                      # Any phase is a top-level command
-t env setup                   # Set up runtime environments
+Check the config and run the tests.
+
+```sh
+takumi validate
+takumi test
 ```
+
+Repeat setup in each repo with its own commands. Each checkout keeps its own cache and logs.
+
+Commit `takumi.yaml`, `takumi-pkg.yaml`, and `.takumi/TAKUMI.md` so teammates can run `takumi test` after cloning.
+
+## Try the demo
+
+The [demo](examples/quickstart/README.md) builds three packages in a temporary Git repo. The app depends on `shared`. The third package, `other`, builds independently.
+
+Use a POSIX shell on macOS or Linux with Git 2.28+ and Go 1.26.2+. The first build may download Go modules. The demo itself runs offline.
+
+```sh
+git clone https://github.com/T-Fizz/takumi.git
+cd takumi
+go build -o ./build/takumi ./cmd/takumi
+export PATH="$PWD/build:$PATH"
+cat examples/quickstart/*/takumi-pkg.yaml
+sh examples/quickstart/demo.sh
+```
+
+The demo prints these results as it runs.
+
+```text
+Cold build: shared before app, other independent
+Second build: 0 commands rerun
+Changed build: shared and app only
+```
+
+## Work with multiple packages
+
+List dependencies in each package's `takumi-pkg.yaml`. Takumi builds dependencies first, runs independent packages in parallel, and reuses cached results when inputs match.
+
+```sh
+takumi graph
+takumi build --dry-run
+takumi build
+```
+
+Use `takumi affected --since main` to list packages that changed since `main` and their dependents. Run `takumi test --affected` to test packages affected by local changes since `HEAD`.
+
+## Logs and CI
+
+Use `takumi test --verbose` to stream the full output. Find logs in `.takumi/logs/`.
+
+Find each run's JSON summary in `.takumi/runs/<run-id>/summary.json`.
+
+Define [pipelines](docs/user/commands/takumi_pipeline.md) in `takumi.yaml` to run several phases in order. Preview a pipeline with `takumi pipeline <name> --dry-run`.
+
+## Other installation options
+
+On macOS or Linux, review the scripts in your local Takumi checkout before installing. You need curl, tar, and either sha256sum or shasum.
+
+```sh
+cat install.sh uninstall.sh
+TAKUMI_INSTALL_DIR="$HOME/.local/bin" sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
+takumi --version
+```
+
+Rerun the installer to upgrade. To pin a version, set `TAKUMI_VERSION=v1.0.3`. To uninstall, run `TAKUMI_INSTALL_DIR="$HOME/.local/bin" sh uninstall.sh` or `brew uninstall T-Fizz/tap/takumi`.
+
+For a manual install, download the archive and `checksums.txt` from the same [release](https://github.com/T-Fizz/takumi/releases). Compare the hash with the entry for the exact filename before extracting the executable to a directory on your PATH.
+
+```sh
+# macOS
+shasum -a 256 takumi_1.0.3_darwin_arm64.tar.gz
+```
+
+```powershell
+# Windows
+Get-FileHash .\takumi_1.0.3_windows_amd64.zip -Algorithm SHA256
+```
+
+The checksum verifies file integrity. The publisher supplies both files.
 
 ## Documentation
 
-### User Guides
-
-- [Getting Started](docs/user/getting-started.md) — installation, new project setup
-- [Onboarding an Existing Project](docs/user/onboarding-existing-project.md) — add Takumi to existing code
-- [Commands Reference](docs/user/commands.md) — every command and flag
-- [Configuration Reference](docs/user/configuration.md) — all three config file formats
-
-### Developer Docs
-
-- [Architecture](docs/dev/architecture.md) — package structure, data flow, design decisions
-- [Package Reference](docs/dev/packages.md) — Go package API reference
-- [Testing Guide](docs/dev/testing.md) — unit tests, integration tests, benchmarks
-- [Contributing](docs/dev/contributing.md) — build, test, code style
-
-## Building from Source
-
-```bash
-git clone https://github.com/T-Fizz/takumi.git
-cd takumi
-make build          # → ./build/takumi
-make install        # → $GOPATH/bin/takumi
-make test           # Unit tests
-make test-all       # Unit + integration tests
-```
-
-Requires Go 1.22+.
+- [Getting started](docs/user/getting-started.md)
+- [Existing projects](docs/user/onboarding-existing-project.md)
+- [Commands](docs/user/commands.md)
+- [Configuration](docs/user/configuration.md)
+- [Build cache](docs/user/cache.md)
+- [Troubleshooting](docs/user/troubleshooting.md)
+- [Benchmarks](docs/dev/benchmarks.md)
+- [Release process](docs/dev/releasing.md)
+- [Contributing](CONTRIBUTING.md)
 
 ## License
 
-[GNU Affero General Public License v3.0 (AGPLv3)](LICENSE) — free to use, modify, and distribute. Derivative works and network-accessible services must release source under the same license.
+[GNU Affero General Public License v3.0](LICENSE)

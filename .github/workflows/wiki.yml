@@ -1,88 +1,53 @@
-name: Publish Wiki
-
+name: Review Wiki
 on:
-  push:
-    branches: [main]
-    paths:
-      - "docs/**"
   workflow_dispatch:
-
+    inputs:
+      publish:
+        type: boolean
+        default: false
+        description: 'Apply reviewed generated page changes'
 permissions:
-  contents: write
-
+  contents: read
 jobs:
-  wiki:
+  preview:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Publish docs to wiki
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: python3 -B scripts/site.py --check --wiki rendered --pages site
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: wiki-and-site-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            rendered/
+            site/
+          include-hidden-files: true
+  sync:
+    needs: preview
+    if: github.ref == 'refs/heads/main' && inputs.publish && vars.WIKI_ENABLED == 'true'
+    permissions:
+      contents: write
+    environment: reviewed-wiki
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Apply only manifest-owned changes
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-
-          git clone "https://x-access-token:${GITHUB_TOKEN}@github.com/T-Fizz/takumi.wiki.git" wiki_tmp
-          cd wiki_tmp
-          git rm -rf . 2>/dev/null || true
-
-          # Copy and rename docs: kebab-case.md -> Title-Case.md
-          for f in ../docs/user/*.md ../docs/dev/*.md; do
-            basename_no_ext=$(basename "$f" .md)
-            wiki_name=$(echo "$basename_no_ext" | sed 's/-/ /g' | awk '{for(i=1;i<=NF;i++) $i=toupper(substr($i,1,1)) substr($i,2)}1' | sed 's/ /-/g')
-
-            # Copy file, rewrite internal markdown links for wiki
-            sed -E \
-              -e 's/\[([^]]+)\]\(([a-z-]+)\.md\)/[\1](\2)/g' \
-              -e 's/\[([^]]+)\]\(\.\.\/\.\.\/LICENSE\)/[\1](https:\/\/github.com\/T-Fizz\/takumi\/blob\/main\/LICENSE)/g' \
-              -e 's/\[([^]]+)\]\(\.\.\/dev\/([a-z-]+)\.md\)/[\1](\2)/g' \
-              -e 's/\[([^]]+)\]\(\.\.\/user\/([a-z-]+)\.md\)/[\1](\2)/g' \
-              "$f" > "${wiki_name}.md"
-          done
-
-          # Landing page
-          cat > Home.md << 'EOF'
-          # Takumi
-
-          An AI-aware, language-agnostic workspace builder.
-
-          ## User Guides
-
-          - [[Getting Started]]
-          - [[Onboarding Existing Project]]
-          - [[Commands]]
-          - [[Configuration]]
-          - [[Ai Skills]] — Agent setup & MCP integration
-
-          ## Developer Docs
-
-          - [[Architecture]]
-          - [[Benchmarks]] — Performance results by version
-          - [[Packages]]
-          - [[Testing]]
-          - [[Contributing]]
-          EOF
-
-          # Sidebar navigation
-          cat > _Sidebar.md << 'EOF'
-          **User Guides**
-          - [[Getting Started]]
-          - [[Onboarding Existing Project]]
-          - [[Commands]]
-          - [[Configuration]]
-          - [[Ai Skills|AI Agent Setup]]
-
-          **Developer Docs**
-          - [[Architecture]]
-          - [[Benchmarks]]
-          - [[Packages]]
-          - [[Testing]]
-          - [[Contributing]]
-          EOF
-
-          git add -A
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git diff --cached --quiet && echo "No changes to wiki" && exit 0
-          git commit -m "Sync docs from main"
-          git push
+          set -eu
+          url="https://github.com/$GITHUB_REPOSITORY.wiki.git"
+          git -c credential.helper='!gh auth git-credential' clone "$url" "$RUNNER_TEMP/wiki"
+          python3 -B scripts/site.py --wiki "$RUNNER_TEMP/wiki"
+          cd "$RUNNER_TEMP/wiki"
+          git add -- '*.md' .takumi-wiki.json
+          git diff --cached --stat
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Sync reviewed guides for $GITHUB_SHA"
+            git -c credential.helper='!gh auth git-credential' push origin HEAD
+          fi

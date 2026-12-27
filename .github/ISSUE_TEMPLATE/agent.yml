@@ -1,0 +1,26 @@
+name: Agent compatibility
+description: Report a client or MCP setup issue
+body:
+  - type: markdown
+    attributes:
+      value: Please redact credentials, private names and URLs. Use SECURITY.md for vulnerabilities.
+  - type: input
+    id: platform
+    attributes:
+      label: Takumi version, OS and architecture
+      placeholder: "takumi --version, macOS arm64"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Which client version, registration scope and workspace location?
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Reproduction and expected tool
+      description: Include a redacted dry run, client transport and first failing step. Omit personal instructions, tokens and home paths.
+    validations:
+      required: true

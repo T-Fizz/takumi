@@ -72,6 +72,15 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Println()
 
+	if len(ws.Config.Workspace.Pipelines) > 0 {
+		fmt.Println(ui.Bold.Render("  Pipelines"))
+		for _, name := range sortedPipelineNames(ws.Config.Workspace.Pipelines) {
+			pipeline := ws.Config.Workspace.Pipelines[name]
+			fmt.Printf("    %s %s\n", ui.Bullet(ui.Bold.Render(name)), ui.Muted.Render(ui.FormatCount(len(pipeline.Stages), "stage", "stages")))
+		}
+		fmt.Println()
+	}
+
 	// Sources
 	if len(ws.Config.Workspace.Sources) > 0 {
 		fmt.Println(ui.Bold.Render("  Tracked Sources"))

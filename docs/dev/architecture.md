@@ -57,6 +57,7 @@ Content-addressed caching using SHA-256. A cache key is computed from:
 2. Package config file hash
 3. All source file hashes (recursive, respects ignore list)
 4. Dependency cache keys (sorted, cascading)
+5. Opaque invocation arguments (ordered and length-prefixed)
 
 Cache entries are stored as JSON in `.takumi/cache/{pkg}.{phase}.json`. A cache hit means the computed key matches the stored key — the phase is skipped entirely.
 
@@ -66,7 +67,17 @@ Runs phase commands in the correct order. For each phase: `pre` → `commands` �
 
 Parallel execution works level by level: all packages within a level are dispatched as goroutines, synchronized with `sync.WaitGroup`. Execution stops immediately on first error.
 
-Output is tee'd to both `.takumi/logs/{pkg}.{phase}.log` and the terminal (with `[package-name]` prefix). Build metrics are appended to `.takumi/metrics.json` after each run.
+Complete output is written to immutable `.takumi/logs/{run-id}/{pkg}.{phase}.log`
+files while `.takumi/logs/{pkg}.{phase}.log` remains a latest-run pointer.
+Terminal streaming is bounded by default and retains `[package-name]` prefixes.
+Build metrics are appended to `.takumi/metrics.json`, and every invocation gets
+a versioned machine-readable `.takumi/runs/{run-id}/summary.json` record.
+
+Workspace pipelines are DAGs of existing package phases. Stage `needs` edges
+control ordering; a failed stage prevents dependent work. Confirmation and cache
+policy are explicit stage metadata, not inferred from names such as `deploy` or
+`submit`. Pipeline stages share one run ID and write logs beneath a stage-named
+subdirectory.
 
 ### `mcp`
 

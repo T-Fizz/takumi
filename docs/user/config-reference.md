@@ -19,7 +19,7 @@ workspace:
   settings:
     parallel: <bool>       # Enable parallel builds (default: true)
   ai:
-    agent: <string>        # AI agent (claude, cursor, copilot, windsurf, cline, kiro)
+    agent: <string>        # AI agent (claude, cursor, copilot, windsurf, cline, kiro, codex)
     instructions: <string> # Path to takumi-ai.yaml
 ```
 

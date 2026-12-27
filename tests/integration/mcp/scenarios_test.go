@@ -131,9 +131,9 @@ phases:
 		text, isErr := tcall(t, tr, "takumi_graph", nil)
 		assert.False(t, isErr)
 		assert.Contains(t, text, "3 packages")
-		assert.Contains(t, text, "cli")        // level 0
-		assert.Contains(t, text, "api")        // level 1
-		assert.Contains(t, text, "web")        // level 2
+		assert.Contains(t, text, "cli") // level 0
+		assert.Contains(t, text, "api") // level 1
+		assert.Contains(t, text, "web") // level 2
 	})
 
 	// ── Step 4: Validate — mixed language configs all valid ────────────
@@ -1329,7 +1329,6 @@ ai:
 		// Backend should be cached — it didn't change
 		assert.Contains(t, text, "cached")
 	})
-
 
 	// ── Step 13: Agent fixes the build ─────────────────────────────
 	tr.stepHeader("Agent fixes the build and verifies")

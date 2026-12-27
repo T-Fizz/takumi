@@ -59,16 +59,18 @@ func registerPhaseCommands() {
 // registerPhaseCmd creates and registers a single dynamic phase command.
 func registerPhaseCmd(phase string) {
 	cmd := &cobra.Command{
-		Use:   phase + " [packages...]",
+		Use:   phase + " [packages...] [-- arguments...]",
 		Short: "Run " + phase + " phase for packages",
 		Long: "Run the " + phase + " phase for one or more packages.\n" +
 			"If no packages are specified, runs for all packages that define it.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runPhaseCommand(cmd, args, phase)
+			packages, arguments := splitPassthroughArgs(cmd, args)
+			return runPhaseCommand(cmd, packages, phase, arguments)
 		},
 	}
 	cmd.Flags().Bool("affected", false, "Only run for packages affected by changes")
 	cmd.Flags().Bool("no-cache", false, "Skip cache and force execution")
 	cmd.Flags().Bool("dry-run", false, "Show execution plan without running anything")
+	cmd.Flags().Bool("verbose", false, "Stream complete command output")
 	rootCmd.AddCommand(cmd)
 }

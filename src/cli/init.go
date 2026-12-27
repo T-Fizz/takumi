@@ -162,6 +162,11 @@ func initWorkspace(root, name string, agent *AgentType) error {
 	fmt.Println(ui.SectionHeader.Render("Initializing workspace: " + name))
 	fmt.Println()
 
+	if agent != nil && (agent.Name == "codex" || agent.Name == "kiro") {
+		if err := configureInstructions(root, agent.Name, true); err != nil {
+			return err
+		}
+	}
 	markerDir := filepath.Join(root, workspace.MarkerDir)
 	if err := os.MkdirAll(markerDir, 0755); err != nil {
 		return fmt.Errorf("creating %s: %w", workspace.MarkerDir, err)

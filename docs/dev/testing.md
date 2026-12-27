@@ -26,60 +26,29 @@ make cover
 
 Integration tests live in `tests/integration/` and use [promptfoo](https://www.promptfoo.dev/) to evaluate Takumi's CLI output against assertions.
 
-### Fixture Workspace
+### Fixture workspace
 
-Tests run against a self-contained fixture workspace at `tests/integration/fixtures/sample-ws/`. This fixture includes:
+Install Git, Go as declared in go.mod, Node 24.15.0, Python 3.12 and a POSIX shell. Run from repository root.
 
-- `takumi.yaml` — workspace config with sources, version-set, AI agent
-- `api/takumi-pkg.yaml` — package with dependencies, runtime, pre/post steps
-- `shared-lib/takumi-pkg.yaml` — leaf dependency
-- `.takumi/logs/api.build.log` — sample build failure log
-- `.takumi/metrics.json` — sample build telemetry
-- `.takumi/TAKUMI.md` — AI workspace instructions
-- `takumi-versions.yaml` — version set config
-- `.git/` — initialized git repo with a committed file and an uncommitted change
-
-### Running
-
-**Deterministic tests** (no API key needed):
-
-```bash
-make integration-test
-```
-
-**LLM-graded tests** (requires `ANTHROPIC_API_KEY`):
-
-```bash
-export ANTHROPIC_API_KEY=sk-ant-...
-make integration-test-llm
-```
-
-**All tests** (unit + integration + LLM):
-
-```bash
+```sh
+npm ci --prefix tests/integration/promptfoo --ignore-scripts --no-audit --no-fund
 make test-all
+go test -race -count=1 ./...
+sh scripts/ci-docs.sh
+python3 -B -m unittest discover -s scripts
+python3 scripts/site.py --check
+go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.9
+goreleaser release --snapshot --clean --skip=publish
+python3 scripts/archives.py dist
 ```
+
+The offline target builds a fresh sample-platform workspace, renders instructions using the compiled binary and builds two local packages before Promptfoo starts. The nested go.mod keeps npm's Go adapter templates outside the root module. Tests use local commands. No provider accounts are required. Use a clean environment. Paid targets require explicit credentials. Make no longer loads .env.
+
+Linux runs the race detector. macOS exercises the installer. Windows checks native init, validation, graph and dry run. POSIX workflows, Unix permissions and symlink tests require a Unix host.
 
 ### Test Structure
 
-There are two promptfoo config files:
-
-**`promptfooconfig.yaml`** — 33 deterministic test cases across 5 providers (status, graph, validate, dry-run, operator). Uses `contains` and `regex` assertions to check CLI output and operator prompt content.
-
-**`promptfooconfig.llm.yaml`** — 18 LLM-graded test cases. Uses Claude Haiku (`anthropic:messages:claude-haiku-4-5-20251001`) to evaluate prompt quality, CLI output parseability, and whether the operator prompt steers agents to correct Takumi workflows. Each test uses an `llm-rubric` assertion with a scenario-based rubric.
-
-### Exec Provider
-
-Promptfoo's `exec:` provider runs `tests/integration/run-skill.sh`, which:
-
-1. Strips the 3 extra arguments promptfoo appends (prompt text, provider JSON, test JSON)
-2. Changes to the fixture directory
-3. Runs the Takumi binary with the remaining arguments
-4. Captures stdout + stderr
-
-Environment variables:
-- `TAKUMI_BIN` — path to the Takumi binary (set by Makefile)
-- `FIXTURE_DIR` — path to the fixture workspace (set in promptfoo config)
+The pinned executable uses exec providers for status, graph, validation and the build plan. A fifth provider reads the generated guide. The wrapper receives the fixture and absolute CLI path via FIXTURE_DIR and TAKUMI_BIN. All checks are deterministic. See [pilot status and offline tests](benchmarks.md).
 
 ### Adding a Test
 

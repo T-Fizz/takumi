@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Private security report
+    url: https://github.com/T-Fizz/takumi/security/policy
+    about: Use the maintainer contact in SECURITY.md for sensitive reports.

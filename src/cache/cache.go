@@ -74,8 +74,10 @@ func (s *Store) entryPath(pkg, phase string) string {
 // ComputeKey computes the cache key for a (package, phase) pair.
 // depKeys maps dependency package names to their cache keys for this phase.
 // ignore is the workspace ignore list used to skip directories during hashing.
+// When commandArgs is provided, the opaque arguments are included in the key
+// in order, so parameterized phase runs cannot reuse an incompatible result.
 // Returns the hex-encoded SHA-256 key and the number of files hashed.
-func ComputeKey(pkgDir, configPath, phase string, depKeys map[string]string, ignore []string) (string, int, error) {
+func ComputeKey(pkgDir, configPath, phase string, depKeys map[string]string, ignore []string, commandArgs ...[]string) (string, int, error) {
 	h := sha256.New()
 
 	// 1. Phase name
@@ -102,6 +104,14 @@ func ComputeKey(pkgDir, configPath, phase string, depKeys map[string]string, ign
 	sort.Strings(depNames)
 	for _, name := range depNames {
 		fmt.Fprintf(h, "dep:%s:%s\n", name, depKeys[name])
+	}
+
+	// 5. Opaque command arguments. Length-prefix each value so different
+	// argument boundaries cannot produce the same byte stream.
+	if len(commandArgs) > 0 {
+		for _, arg := range commandArgs[0] {
+			fmt.Fprintf(h, "arg:%d:%s\n", len(arg), arg)
+		}
 	}
 
 	return hex.EncodeToString(h.Sum(nil)), fileCount, nil

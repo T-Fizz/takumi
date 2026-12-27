@@ -39,3 +39,7 @@ CLAUDE.md
 .windsurfrules
 .clinerules
 docs/.DS_Store
+node_modules/
+__pycache__/
+private-preview/
+/dist/

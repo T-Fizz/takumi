@@ -4,6 +4,8 @@ Auto-generated from Go source via `takumi docs generate`.
 
 Import path: `github.com/tfitz/takumi/src/<package>`.
 
+Clone the public source from https://github.com/T-Fizz/takumi. Local builds use the module path declared in go.mod.
+
 ## agent
 
 **Files:** anthropic.go, config.go, http.go, openai.go, runner.go
@@ -30,7 +32,7 @@ Package cache provides content-addressed build caching for Takumi. Cache keys
 are SHA-256 digests of source files, config, phase name, and dependency cache
 keys. Keys are computed in topological order so that dependency changes cascade
 automatically.
-func ComputeKey(pkgDir, configPath, phase string, depKeys map[string]string, ignore []string) (string, int, error)
+func ComputeKey(pkgDir, configPath, phase string, depKeys map[string]string, ignore []string, ...) (string, int, error)
 type Entry struct{ ... }
 type Store struct{ ... }
     func NewStore(wsRoot string) *Store
@@ -40,10 +42,11 @@ type Store struct{ ... }
 
 ## config
 
-**Files:** package.go, validate.go, versionset.go, workspace.go
+**Files:** package.go, strict.go, validate.go, versionset.go, workspace.go
 
 ```
 Package config handles parsing and validation of Takumi configuration files.
+func PipelineOrder(p Pipeline) ([]string, error)
 func SaveWorkspaceConfig(path string, cfg *WorkspaceConfig) error
 type AITask struct{ ... }
 type Finding struct{ ... }
@@ -56,6 +59,8 @@ type PackageConfig struct{ ... }
     func LoadPackageConfig(path string) (*PackageConfig, error)
 type PackageMeta struct{ ... }
 type Phase struct{ ... }
+type Pipeline struct{ ... }
+type PipelineStage struct{ ... }
 type Runtime struct{ ... }
 type Severity int
     const SeverityError Severity = iota ...
@@ -76,17 +81,27 @@ type WorkspaceSettings struct{ ... }
 
 ## executor
 
-**Files:** executor.go
+**Files:** executor.go, summary.go
 
 ```
 Package executor runs build phases for packages in dependency order, with
 support for parallel execution within dependency levels.
+const RunSummarySchemaVersion = 1
+func NewRunID() string
 func RecordMetrics(wsRoot string, results []Result) error
+func SummaryPath(wsRoot, runID string) string
+func WriteRunSummary(wsRoot string, summary RunSummary) error
 type MetricsEntry struct{ ... }
 type MetricsFile struct{ ... }
 type Result struct{ ... }
-    func Run(ws *workspace.Info, opts RunOptions) ([]Result, error)
+    func Run(ws *workspace.Info, opts RunOptions) (results []Result, runErr error)
+type ResultSummary struct{ ... }
+    func SummarizeResults(results []Result) []ResultSummary
 type RunOptions struct{ ... }
+type RunSummary struct{ ... }
+    func NewPhaseRunSummary(opts RunOptions, results []Result, runErr error, started, finished time.Time) RunSummary
+    func ReadRunSummary(wsRoot, runID string) (RunSummary, error)
+type StageSummary struct{ ... }
 ```
 
 ---

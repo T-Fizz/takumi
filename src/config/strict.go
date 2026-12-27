@@ -23,7 +23,8 @@ func decodeStrict(data []byte, target any) error {
 }
 
 // yaml.v3 KnownFields error lines look like:
-//   "line 5: field cacheable not found in type config.Phase"
+//
+//	"line 5: field cacheable not found in type config.Phase"
 var unknownFieldRe = regexp.MustCompile(`line (\d+): field (\S+) not found in type (\S+)`)
 
 func enrichUnknownFieldError(err error, root any) error {

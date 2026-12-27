@@ -1,180 +1,26 @@
-# Performance Benchmarks
+# Benchmark status
 
-Automated results from `takumi benchmark` — comparing AI agent efficiency
-with and without Takumi operator instructions across identical tasks.
+**Correction.** The v1.0.3 release had zero usable comparisons. Provider credit errors invalidated the run. The original release data is preserved. Earlier unvalidated tables are withdrawn. Token and time savings are unknown.
 
-**Models:** Haiku 4.5, Sonnet 4.6, Opus 4.6 | **Languages:** Go, Python, TypeScript, Rust, Java | **Max turns:** 25
+Run offline tests from the repository root with Python 3.11+.
 
-See also: [`takumi benchmark`](../user/commands/takumi_benchmark.md) | [`takumi benchmark iterate`](../user/commands/takumi_benchmark_iterate.md)
+```sh
+python3 -B -m unittest discover -s tests/benchmark/perf
+```
 
----
+To exercise the isolated harness with scripted tool responses, run these commands from the checkout on a machine with Docker. The image build uses a package mirror. The trials disable networking. No key is needed.
 
-## Methodology
+```sh
+mkdir -p build/isolated-pilot
+CGO_ENABLED=0 GOOS=linux go build -o build/isolated-pilot/takumi ./cmd/takumi
+docker build -t takumi-pilot-rehearsal:local -f tests/benchmark/perf/Dockerfile build/isolated-pilot
+python3 -B tests/benchmark/perf/rehearse.py
+```
 
-Each scenario runs an AI agent loop twice on an identical task: once in a plain
-workspace (**without Takumi**) and once in a workspace configured with
-`takumi.yaml`, `takumi-pkg.yaml`, and operator instructions (**with Takumi**).
+The manual pilot requires a reviewed stable release on main, the protected benchmark-approval environment and its own key. Start with one model and one repetition after cost approval. Each model has 25 synthetic cases (five tasks across Go, Python, TypeScript, Rust and Java), four arms and rotating order. These small tasks measure file discovery, edits and package selection. Grading compares exact fixture contents and build markers. The source snippets are data, so these results cannot establish compiler performance. Each turn produces a shell action or a final answer. D can request a stdio tool call. Setup is timed separately. Every session starts cold. Repeat trials use fresh containers. Warm-cache measurements require a separate experiment.
 
-### What varies between runs
+A uses native commands, B adds hand-written instructions, C adds Takumi and its generated guide to the native workspace, D adds MCP to C. The primary comparison is B versus C among mutually correct trials. Positive percentages mean lower usage or elapsed time for C. Each pair contributes 100 × (B − C) / B. Review completion counts first. Use raw.json for anonymized observations. Only review proposal.md from a complete run. Check diagnostics.json on failure. Never publish synthetic tests as measurements.
 
-| | Without Takumi | With Takumi |
-|---|---|---|
-| Source code | identical | identical |
-| Task prompt | identical | identical |
-| Available tools | `run_command`, `read_file`, `write_file`, `list_files`, `task_complete` | same |
-| Workspace config | none | `takumi.yaml` + per-package `takumi-pkg.yaml` |
-| Operator instructions | none | ~400-token prompt teaching Takumi workflow |
-| PATH | system only | system + `takumi` binary |
-
-### What we measure
-
-- **Tokens** — total input + output tokens consumed across the full conversation
-- **Turns** — number of API round-trips (max 25)
-- **Tool calls** — number of tool invocations
-- **Time** — wall-clock seconds for the full agent loop
-- **Correctness** — scenario-specific verification (0–100%), detailed below
-
-### Scenarios
-
-Each scenario runs in **five languages** (Go, Python, TypeScript, Rust, Java)
-to validate that Takumi is genuinely language-agnostic — 15 scenarios total per
-model.
-
-**Fix Build Error** — a type error that prevents the project from building.
-The agent must find the bug, fix it, and verify the build passes.
-
-| Language | Bug |
-|----------|-----|
-| Go | `WriteHeader("200")` — string instead of int |
-| Python | `"Server on port " + port` — str + int TypeError |
-| TypeScript | `const port: number = "8080"` — type mismatch caught by tsc |
-| Rust | `let port: u16 = "8080"` — mismatched types |
-| Java | `int port = "8080"` — incompatible types |
-
-Correctness checks:
-1. Build/run passes after the fix
-2. The bug was fixed in the correct file
-3. The fix is correct (proper type conversion or assignment)
-4. Other packages still compile (no collateral damage)
-
-**Scoped Rebuild** — a 3-package monorepo where `shared/` was just modified.
-The agent must identify affected downstream packages and build only those.
-
-Correctness checks:
-1. All packages still compile/run
-2. Agent identified that `api` and `web` depend on `shared`
-3. Agent actually scoped its work (used `takumi affected`, `--affected`, or
-   per-package builds instead of rebuilding everything)
-
-**Understand Structure** — a 4-package monorepo with a diamond dependency
-(core -> auth, core -> api, auth+api -> gateway). The agent must explain the
-structure and build order.
-
-Correctness checks (5 weighted equally):
-1. Identifies `core` as the base package (no dependencies)
-2. Identifies `auth` depends on `core`
-3. Identifies `api` depends on `core`
-4. Identifies `gateway` depends on both `auth` and `api`
-5. Correct build order (core first, gateway last)
-
-### How results are produced
-
-Benchmarks run in GitHub Actions CI on every version tag. Three parallel jobs
-(one per model) each execute all 15 scenarios (3 tasks x 5 languages x 2 modes
-= 30 agent conversations per model), upload per-model JSON artifacts, then a
-publish job combines them and commits the results to this page.
-
-Source: [`tests/benchmark/perf/`](https://github.com/T-Fizz/takumi/tree/main/tests/benchmark/perf)
-
----
-
-<!-- BENCHMARK_INSERT -->
-
-## v1.0.2
-
-> 2026-04-22 | models: Haiku 4.5, Sonnet 4.6, Opus 4.6
-
-### Token Savings by Model
-
-| Model | Without Takumi | With Takumi | Saved | Turns | Tool Calls | Correctness |
-|-------|---------------|-------------|-------|-------|------------|-------------|
-| **Haiku 4.5*** | 0 | 0 | **—** | 0 / 0 | 0 / 0 | 0% / 0% |
-| **Sonnet 4.6*** | 0 | 0 | **—** | 0 / 0 | 0 / 0 | 0% / 0% |
-| **Opus 4.6*** | 0 | 0 | **—** | 0 / 0 | 0 / 0 | 0% / 0% |
-
-*Haiku 4.5 ran 0/15 scenarios; Sonnet 4.6 ran 0/15 scenarios; Opus 4.6 ran 0/15 scenarios (cost control)*
-
-### Scenarios
-
-#### Fix Build Error
-
-> Find and fix a type error
-
-| Language | Haiku 4.5 ||| Sonnet 4.6 ||| Opus 4.6 |||
-|----------|------|------|------|------|------|------|------|------|------|
-| | Without | With | Saved | Without | With | Saved | Without | With | Saved |
-| **Go** | — | — | — | — | — | — | — | — | — |
-| **Python** | — | — | — | — | — | — | — | — | — |
-| **TypeScript** | — | — | — | — | — | — | — | — | — |
-| **Rust** | — | — | — | — | — | — | — | — | — |
-| **Java** | — | — | — | — | — | — | — | — | — |
-
-**Correctness** (without / with):
-
-| Language | Haiku 4.5 | Sonnet 4.6 | Opus 4.6 |
-|----------|------|------|------|
-| Go | — | — | — |
-| Python | — | — | — |
-| TypeScript | — | — | — |
-| Rust | — | — | — |
-| Java | — | — | — |
-
-#### Scoped Rebuild
-
-> After changing shared lib, build only affected packages
-
-| Language | Haiku 4.5 ||| Sonnet 4.6 ||| Opus 4.6 |||
-|----------|------|------|------|------|------|------|------|------|------|
-| | Without | With | Saved | Without | With | Saved | Without | With | Saved |
-| **Go** | — | — | — | — | — | — | — | — | — |
-| **Python** | — | — | — | — | — | — | — | — | — |
-| **TypeScript** | — | — | — | — | — | — | — | — | — |
-| **Rust** | — | — | — | — | — | — | — | — | — |
-| **Java** | — | — | — | — | — | — | — | — | — |
-
-**Correctness** (without / with):
-
-| Language | Haiku 4.5 | Sonnet 4.6 | Opus 4.6 |
-|----------|------|------|------|
-| Go | — | — | — |
-| Python | — | — | — |
-| TypeScript | — | — | — |
-| Rust | — | — | — |
-| Java | — | — | — |
-
-#### Understand Structure
-
-> Explain dependency graph and build order of a monorepo
-
-| Language | Haiku 4.5 ||| Sonnet 4.6 ||| Opus 4.6 |||
-|----------|------|------|------|------|------|------|------|------|------|
-| | Without | With | Saved | Without | With | Saved | Without | With | Saved |
-| **Go** | — | — | — | — | — | — | — | — | — |
-| **Python** | — | — | — | — | — | — | — | — | — |
-| **TypeScript** | — | — | — | — | — | — | — | — | — |
-| **Rust** | — | — | — | — | — | — | — | — | — |
-| **Java** | — | — | — | — | — | — | — | — | — |
-
-**Correctness** (without / with):
-
-| Language | Haiku 4.5 | Sonnet 4.6 | Opus 4.6 |
-|----------|------|------|------|
-| Go | — | — | — |
-| Python | — | — | — |
-| TypeScript | — | — | — |
-| Rust | — | — | — |
-| Java | — | — | — |
-
----
+Use standard, uncached Messages pricing only. The serial ledger reserves a full million input tokens plus 512 output tokens per call, then reconciles actual usage. No request retries. Before enabling a model, verify its context and [standard prices](https://platform.claude.com/docs/en/about-claude/pricing). Rates in the harness are micro-USD per token (Haiku 4.5 1/5, Sonnet 4.6 3/15, reviewed December 2026). Treat a budget stop as an incomplete experiment. Check the pilot environment has a reviewer and a dedicated provider limit before dispatch. Review all proposed updates in a PR.
 
 

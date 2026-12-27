@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"sort"
 
 	"gopkg.in/yaml.v3"
 )
@@ -15,12 +16,79 @@ type WorkspaceConfig struct {
 
 // Workspace defines workspace-level settings and metadata.
 type Workspace struct {
-	Name       string            `yaml:"name"`
-	Ignore     []string          `yaml:"ignore,omitempty"`
-	Sources    map[string]Source `yaml:"sources,omitempty"`
-	VersionSet VersionSetRef     `yaml:"version-set,omitempty"`
-	Settings   WorkspaceSettings `yaml:"settings"`
-	AI         WorkspaceAIRef    `yaml:"ai,omitempty"`
+	Name       string              `yaml:"name"`
+	Ignore     []string            `yaml:"ignore,omitempty"`
+	Sources    map[string]Source   `yaml:"sources,omitempty"`
+	Pipelines  map[string]Pipeline `yaml:"pipelines,omitempty"`
+	VersionSet VersionSetRef       `yaml:"version-set,omitempty"`
+	Settings   WorkspaceSettings   `yaml:"settings"`
+	AI         WorkspaceAIRef      `yaml:"ai,omitempty"`
+}
+
+// Pipeline defines a reusable DAG of package phase invocations.
+type Pipeline struct {
+	Description string                   `yaml:"description,omitempty"`
+	Stages      map[string]PipelineStage `yaml:"stages"`
+}
+
+// PipelineStage invokes one phase, optionally for a package subset, after all
+// named prerequisite stages have completed successfully.
+type PipelineStage struct {
+	Phase        string   `yaml:"phase"`
+	Packages     []string `yaml:"packages,omitempty"`
+	Arguments    []string `yaml:"arguments,omitempty"`
+	Needs        []string `yaml:"needs,omitempty"`
+	Confirmation string   `yaml:"confirmation,omitempty"`
+	Cache        *bool    `yaml:"cache,omitempty"`
+}
+
+// PipelineOrder returns a deterministic topological ordering of stages.
+func PipelineOrder(p Pipeline) ([]string, error) {
+	indegree := make(map[string]int, len(p.Stages))
+	dependents := make(map[string][]string, len(p.Stages))
+	for name := range p.Stages {
+		indegree[name] = 0
+	}
+	for name, stage := range p.Stages {
+		seen := make(map[string]bool)
+		for _, need := range stage.Needs {
+			if _, exists := p.Stages[need]; !exists {
+				return nil, fmt.Errorf("stage %q needs unknown stage %q", name, need)
+			}
+			if seen[need] {
+				continue
+			}
+			seen[need] = true
+			indegree[name]++
+			dependents[need] = append(dependents[need], name)
+		}
+	}
+
+	var ready []string
+	for name, degree := range indegree {
+		if degree == 0 {
+			ready = append(ready, name)
+		}
+	}
+	sort.Strings(ready)
+
+	order := make([]string, 0, len(p.Stages))
+	for len(ready) > 0 {
+		name := ready[0]
+		ready = ready[1:]
+		order = append(order, name)
+		for _, dependent := range dependents[name] {
+			indegree[dependent]--
+			if indegree[dependent] == 0 {
+				ready = append(ready, dependent)
+			}
+		}
+		sort.Strings(ready)
+	}
+	if len(order) != len(p.Stages) {
+		return nil, fmt.Errorf("stage dependency cycle detected")
+	}
+	return order, nil
 }
 
 // Source tracks a git repository cloned into the workspace.
@@ -65,9 +133,10 @@ func LoadWorkspaceConfig(path string) (*WorkspaceConfig, error) {
 func DefaultWorkspaceConfig(name string) *WorkspaceConfig {
 	return &WorkspaceConfig{
 		Workspace: Workspace{
-			Name:    name,
-			Ignore:  []string{"vendor/", "node_modules/", ".git/"},
-			Sources: make(map[string]Source),
+			Name:      name,
+			Ignore:    []string{"vendor/", "node_modules/", ".git/"},
+			Sources:   make(map[string]Source),
+			Pipelines: make(map[string]Pipeline),
 			Settings: WorkspaceSettings{
 				Parallel: true,
 			},

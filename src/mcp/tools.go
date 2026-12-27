@@ -105,6 +105,17 @@ func handleStatus(ctx context.Context, request gomcp.CallToolRequest) (*gomcp.Ca
 		}
 		fmt.Fprintf(&b, "  %s v%s%s\n", name, pkg.Config.Package.Version, detail)
 	}
+	if len(ws.Config.Workspace.Pipelines) > 0 {
+		var pipelineNames []string
+		for name := range ws.Config.Workspace.Pipelines {
+			pipelineNames = append(pipelineNames, name)
+		}
+		sort.Strings(pipelineNames)
+		fmt.Fprintf(&b, "\nPipelines (%d):\n", len(pipelineNames))
+		for _, name := range pipelineNames {
+			fmt.Fprintf(&b, "  %s — %d stages\n", name, len(ws.Config.Workspace.Pipelines[name].Stages))
+		}
+	}
 
 	if len(ws.Config.Workspace.Sources) > 0 {
 		fmt.Fprintf(&b, "\nSources (%d):\n", len(ws.Config.Workspace.Sources))
@@ -229,6 +240,9 @@ func handlePhase(_ context.Context, request gomcp.CallToolRequest, phase string)
 	var b strings.Builder
 	var passed, failed, cached int
 	var failedLogs []string
+	if len(results) > 0 && results[0].RunID != "" {
+		fmt.Fprintf(&b, "Run: %s\n\n", results[0].RunID)
+	}
 
 	for _, r := range results {
 		if r.CacheHit {
@@ -261,6 +275,12 @@ func handlePhase(_ context.Context, request gomcp.CallToolRequest, phase string)
 			fmt.Fprintf(&b, "  ✓ %s — cached\n", r.Package)
 		} else if r.Error != nil || r.ExitCode != 0 {
 			fmt.Fprintf(&b, "  ✗ %s — exit code %d (log: %s)\n", r.Package, r.ExitCode, r.LogFile)
+			if r.OutputExcerpt != "" {
+				fmt.Fprintf(&b, "    Recent output: %s\n", compactOutput(r.OutputExcerpt, 600))
+			}
+			if r.Diagnostic != "" {
+				fmt.Fprintf(&b, "    Diagnostic: %s\n", r.Diagnostic)
+			}
 		} else {
 			fmt.Fprintf(&b, "  ✓ %s — %s", r.Package, r.Duration.Round(time.Millisecond))
 			if r.LogFile != "" {
@@ -282,6 +302,15 @@ func handlePhase(_ context.Context, request gomcp.CallToolRequest, phase string)
 		return gomcp.NewToolResultError(b.String()), nil
 	}
 	return gomcp.NewToolResultText(b.String()), nil
+}
+
+func compactOutput(output string, limit int) string {
+	output = strings.Join(strings.Fields(output), " ")
+	runes := []rune(output)
+	if len(runes) <= limit {
+		return output
+	}
+	return "..." + string(runes[len(runes)-(limit-3):])
 }
 
 func handleAffected(_ context.Context, request gomcp.CallToolRequest) (*gomcp.CallToolResult, error) {
@@ -512,4 +541,3 @@ func capitalize(s string) string {
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
 }
-

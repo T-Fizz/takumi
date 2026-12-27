@@ -21,12 +21,13 @@ func init() {
 	buildCmd.Flags().Bool("affected", false, "Only build packages affected by changes")
 	buildCmd.Flags().Bool("no-cache", false, "Skip cache and force execution")
 	buildCmd.Flags().Bool("dry-run", false, "Show execution plan without running anything")
+	buildCmd.Flags().Bool("verbose", false, "Stream complete command output")
 	buildCmd.AddCommand(buildCleanCmd)
 	rootCmd.AddCommand(buildCmd)
 }
 
 var buildCmd = &cobra.Command{
-	Use:   "build [packages...]",
+	Use:   "build [packages...] [-- arguments...]",
 	Short: "Run build phase for packages",
 	Long: `Build packages in dependency order. If no packages are specified, builds all
 packages in the workspace. Use --affected to build only changed packages
@@ -45,7 +46,8 @@ var buildCleanCmd = &cobra.Command{
 }
 
 func runBuild(cmd *cobra.Command, args []string) error {
-	return runPhaseCommand(cmd, args, "build")
+	packages, arguments := splitPassthroughArgs(cmd, args)
+	return runPhaseCommand(cmd, packages, "build", arguments)
 }
 
 func runBuildClean(cmd *cobra.Command, args []string) error {
@@ -64,11 +66,16 @@ func runBuildClean(cmd *cobra.Command, args []string) error {
 }
 
 // runPhaseCommand is shared logic for build/test/run commands.
-func runPhaseCommand(cmd *cobra.Command, args []string, phase string) error {
+func runPhaseCommand(cmd *cobra.Command, args []string, phase string, passthrough ...[]string) error {
 	ws := requireWorkspace()
 	affectedFlag, _ := cmd.Flags().GetBool("affected")
 	noCacheFlag, _ := cmd.Flags().GetBool("no-cache")
 	dryRunFlag, _ := cmd.Flags().GetBool("dry-run")
+	verboseFlag, _ := cmd.Flags().GetBool("verbose")
+	var arguments []string
+	if len(passthrough) > 0 {
+		arguments = passthrough[0]
+	}
 
 	var packages []string
 
@@ -99,7 +106,7 @@ func runPhaseCommand(cmd *cobra.Command, args []string, phase string) error {
 	}
 
 	if dryRunFlag {
-		return printDryRun(ws, packages, phase, noCacheFlag)
+		return printDryRun(ws, packages, phase, noCacheFlag, arguments)
 	}
 
 	fmt.Println()
@@ -111,10 +118,12 @@ func runPhaseCommand(cmd *cobra.Command, args []string, phase string) error {
 	fmt.Println()
 
 	results, err := executor.Run(ws, executor.RunOptions{
-		Phase:    phase,
-		Packages: packages,
-		Parallel: ws.Config.Workspace.Settings.Parallel,
-		NoCache:  noCacheFlag,
+		Phase:     phase,
+		Packages:  packages,
+		Arguments: arguments,
+		Parallel:  ws.Config.Workspace.Settings.Parallel,
+		NoCache:   noCacheFlag,
+		Verbose:   verboseFlag,
 	})
 
 	// Record metrics for non-cached results
@@ -133,6 +142,9 @@ func runPhaseCommand(cmd *cobra.Command, args []string, phase string) error {
 	// Print summary
 	fmt.Println()
 	fmt.Println(ui.Divider())
+	if len(results) > 0 && results[0].RunID != "" {
+		fmt.Println(ui.Muted.Render("Run " + results[0].RunID))
+	}
 
 	var passed, failed, skipped, cached int
 	for _, r := range results {
@@ -142,6 +154,17 @@ func runPhaseCommand(cmd *cobra.Command, args []string, phase string) error {
 		} else if r.Error != nil || r.ExitCode != 0 {
 			failed++
 			fmt.Println(ui.Cross(r.Package + " " + ui.Muted.Render(r.Duration.Round(time.Millisecond).String())))
+			if r.OutputExcerpt != "" {
+				for _, line := range failureExcerptLines(r.OutputExcerpt, 6) {
+					fmt.Println("    " + ui.Muted.Render(line))
+				}
+			}
+			if r.Diagnostic != "" {
+				fmt.Println("    " + ui.Warn(r.Diagnostic))
+			}
+			if r.LogFile != "" {
+				fmt.Println("    " + ui.Muted.Render("log: ") + ui.FilePath(r.LogFile))
+			}
 		} else if r.Duration == 0 && r.LogFile == "" {
 			skipped++
 		} else {
@@ -172,7 +195,11 @@ func runPhaseCommand(cmd *cobra.Command, args []string, phase string) error {
 }
 
 // printDryRun shows the execution plan without running anything.
-func printDryRun(ws *workspace.Info, packages []string, phase string, noCache bool) error {
+func printDryRun(ws *workspace.Info, packages []string, phase string, noCache bool, passthrough ...[]string) error {
+	var arguments []string
+	if len(passthrough) > 0 {
+		arguments = passthrough[0]
+	}
 	g := buildGraph(ws)
 	levels, err := g.Sort()
 	if err != nil {
@@ -238,7 +265,7 @@ func printDryRun(ws *workspace.Info, packages []string, phase string, noCache bo
 				}
 			}
 			configPath := filepath.Join(pkg.Dir, workspace.PackageFile)
-			key, _, _ := cache.ComputeKey(pkg.Dir, configPath, phase, depKeys, ws.Config.Workspace.Ignore)
+			key, _, _ := cache.ComputeKey(pkg.Dir, configPath, phase, depKeys, ws.Config.Workspace.Ignore, arguments)
 			if key != "" {
 				cacheKeys[name] = key
 			}
@@ -275,7 +302,7 @@ func printDryRun(ws *workspace.Info, packages []string, phase string, noCache bo
 				fmt.Printf("    %s  %s\n", ui.Bold.Render(name), ui.Muted.Render(label))
 
 				printCmdGroup("pre", phaseConfig.Pre)
-				printCmdGroup("cmd", phaseConfig.Commands)
+				printCmdGroupWithArguments("cmd", phaseConfig.Commands, arguments)
 				printCmdGroup("post", phaseConfig.Post)
 
 				if pkg.Config.Runtime != nil && len(pkg.Config.Runtime.Env) > 0 {
@@ -314,4 +341,51 @@ func printCmdGroup(label string, cmds []string) {
 	for _, c := range cmds {
 		fmt.Printf("      %s  %s\n", ui.Muted.Render(label+":"), c)
 	}
+}
+
+func printCmdGroupWithArguments(label string, cmds, arguments []string) {
+	for _, c := range cmds {
+		fmt.Printf("      %s  %s\n", ui.Muted.Render(label+":"), formatCommandWithArguments(c, arguments))
+	}
+}
+
+func formatCommandWithArguments(command string, arguments []string) string {
+	if len(arguments) == 0 {
+		return command
+	}
+	var b strings.Builder
+	b.WriteString(command)
+	b.WriteString(" --")
+	for _, argument := range arguments {
+		fmt.Fprintf(&b, " %q", argument)
+	}
+	return b.String()
+}
+
+func splitPassthroughArgs(cmd *cobra.Command, args []string) ([]string, []string) {
+	index := cmd.ArgsLenAtDash()
+	if index < 0 || index > len(args) {
+		return args, nil
+	}
+	return args[:index], args[index:]
+}
+
+func failureExcerptLines(excerpt string, maximum int) []string {
+	raw := strings.Split(strings.TrimSpace(excerpt), "\n")
+	lines := make([]string, 0, len(raw))
+	for _, line := range raw {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		runes := []rune(line)
+		if len(runes) > 200 {
+			line = string(runes[:197]) + "..."
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) > maximum {
+		lines = lines[len(lines)-maximum:]
+	}
+	return lines
 }

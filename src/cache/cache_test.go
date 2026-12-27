@@ -33,6 +33,23 @@ func TestComputeKey_Deterministic(t *testing.T) {
 	assert.Equal(t, 3, n1) // main.go, util.go, takumi-pkg.yaml
 }
 
+func TestComputeKey_CommandArgumentsAffectKey(t *testing.T) {
+	pkgDir, cfgPath := setupPkg(t)
+
+	base, _, err := ComputeKey(pkgDir, cfgPath, "test", nil, nil)
+	require.NoError(t, err)
+	first, _, err := ComputeKey(pkgDir, cfgPath, "test", nil, nil, []string{"--class", "unit"})
+	require.NoError(t, err)
+	firstAgain, _, err := ComputeKey(pkgDir, cfgPath, "test", nil, nil, []string{"--class", "unit"})
+	require.NoError(t, err)
+	second, _, err := ComputeKey(pkgDir, cfgPath, "test", nil, nil, []string{"--class", "integration"})
+	require.NoError(t, err)
+
+	assert.NotEqual(t, base, first)
+	assert.Equal(t, first, firstAgain)
+	assert.NotEqual(t, first, second)
+}
+
 func TestComputeKey_ChangesOnFileEdit(t *testing.T) {
 	pkgDir, cfgPath := setupPkg(t)
 	k1, _, _ := ComputeKey(pkgDir, cfgPath, "build", nil, nil)

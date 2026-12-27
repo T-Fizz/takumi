@@ -267,6 +267,57 @@ func TestRun_PreAndPostCommands(t *testing.T) {
 	assert.Greater(t, postIdx, cmdIdx, "post should run after cmd")
 }
 
+// TestRun_PreFails_SkipsCommandsAndPost asserts that when a Pre command fails,
+// the Commands and Post stages are not executed at all.
+func TestRun_PreFails_SkipsCommandsAndPost(t *testing.T) {
+	stampDir := t.TempDir()
+	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
+		"prefails": {
+			Package: config.PackageMeta{Name: "prefails", Version: "1.0.0"},
+			Phases: map[string]*config.Phase{
+				"build": {
+					Pre:      []string{"exit 7"},
+					Commands: []string{fmt.Sprintf("touch %s/cmd.txt", stampDir)},
+					Post:     []string{fmt.Sprintf("touch %s/post.txt", stampDir)},
+				},
+			},
+		},
+	})
+
+	results, _ := Run(ws, RunOptions{Phase: "build"})
+	require.Len(t, results, 1)
+	assert.Equal(t, 7, results[0].ExitCode, "exit code must come from the failing Pre command")
+
+	_, cmdErr := os.Stat(filepath.Join(stampDir, "cmd.txt"))
+	assert.True(t, os.IsNotExist(cmdErr), "Commands stage must not run when Pre fails")
+	_, postErr := os.Stat(filepath.Join(stampDir, "post.txt"))
+	assert.True(t, os.IsNotExist(postErr), "Post stage must not run when Pre fails")
+}
+
+// TestRun_PostFails_ReturnsPostExitCode asserts that when Commands succeed but
+// Post fails, the result reflects the Post failure (not a silent success).
+func TestRun_PostFails_ReturnsPostExitCode(t *testing.T) {
+	stampDir := t.TempDir()
+	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
+		"postfails": {
+			Package: config.PackageMeta{Name: "postfails", Version: "1.0.0"},
+			Phases: map[string]*config.Phase{
+				"build": {
+					Commands: []string{fmt.Sprintf("touch %s/cmd.txt", stampDir)},
+					Post:     []string{"exit 9"},
+				},
+			},
+		},
+	})
+
+	results, _ := Run(ws, RunOptions{Phase: "build"})
+	require.Len(t, results, 1)
+	assert.Equal(t, 9, results[0].ExitCode, "exit code must come from the failing Post command")
+
+	_, cmdErr := os.Stat(filepath.Join(stampDir, "cmd.txt"))
+	assert.NoError(t, cmdErr, "Commands stage must have run before Post failed")
+}
+
 // ---------------------------------------------------------------------------
 // 8. TestRun_RuntimeEnvInjection
 // ---------------------------------------------------------------------------
@@ -337,6 +388,154 @@ func TestRun_LogCapture(t *testing.T) {
 	// Check footer
 	assert.Contains(t, logStr, "# exit code: 0")
 	assert.Contains(t, logStr, "# duration:")
+}
+
+func TestRun_WritesMachineReadableSummary(t *testing.T) {
+	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
+		"summary": {
+			Package: config.PackageMeta{Name: "summary", Version: "1.0.0"},
+			Phases: map[string]*config.Phase{
+				"build": {Commands: []string{"echo summary"}},
+			},
+		},
+	})
+
+	results, err := Run(ws, RunOptions{Phase: "build", RunID: "summary-run", Quiet: true})
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+
+	summary, err := ReadRunSummary(ws.Root, "summary-run")
+	require.NoError(t, err)
+	assert.Equal(t, RunSummarySchemaVersion, summary.SchemaVersion)
+	assert.Equal(t, "phase", summary.Kind)
+	assert.Equal(t, "passed", summary.Status)
+	require.Len(t, summary.Results, 1)
+	assert.Equal(t, "summary", summary.Results[0].Package)
+	assert.Equal(t, results[0].LogFile, summary.Results[0].LogFile)
+}
+
+func TestRun_FailureSummaryIncludesDiagnostic(t *testing.T) {
+	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
+		"blocked-summary": {
+			Package: config.PackageMeta{Name: "blocked-summary", Version: "1.0.0"},
+			Phases: map[string]*config.Phase{
+				"build": {Commands: []string{"echo 'Operation not permitted' >&2; exit 1"}},
+			},
+		},
+	})
+
+	_, err := Run(ws, RunOptions{Phase: "build", RunID: "failed-summary", Quiet: true})
+	require.Error(t, err)
+	summary, readErr := ReadRunSummary(ws.Root, "failed-summary")
+	require.NoError(t, readErr)
+	assert.Equal(t, "failed", summary.Status)
+	require.Len(t, summary.Results, 1)
+	assert.NotEmpty(t, summary.Results[0].Diagnostic)
+}
+
+func TestRun_PassthroughArgumentsAreOpaque(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "must-not-exist")
+	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
+		"args": {
+			Package: config.PackageMeta{Name: "args", Version: "1.0.0"},
+			Phases: map[string]*config.Phase{
+				"test": {Commands: []string{"printf '%s\\n'"}},
+			},
+		},
+	})
+
+	arguments := []string{"--flag", "hello world", "$(touch " + marker + ")"}
+	results, err := Run(ws, RunOptions{Phase: "test", Arguments: arguments, Quiet: true})
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+
+	logData, err := os.ReadFile(results[0].LogFile)
+	require.NoError(t, err)
+	log := string(logData)
+	for _, argument := range arguments {
+		assert.Contains(t, log, argument)
+	}
+	assert.NoFileExists(t, marker, "passthrough values must not be evaluated by the shell")
+}
+
+func TestRun_PassthroughArgumentsAffectCache(t *testing.T) {
+	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
+		"args-cache": {
+			Package: config.PackageMeta{Name: "args-cache", Version: "1.0.0"},
+			Phases: map[string]*config.Phase{
+				"test": {Commands: []string{"printf '%s\\n'"}},
+			},
+		},
+	})
+
+	first, err := Run(ws, RunOptions{Phase: "test", Arguments: []string{"one"}, Quiet: true})
+	require.NoError(t, err)
+	assert.False(t, first[0].CacheHit)
+
+	repeated, err := Run(ws, RunOptions{Phase: "test", Arguments: []string{"one"}, Quiet: true})
+	require.NoError(t, err)
+	assert.True(t, repeated[0].CacheHit)
+
+	changed, err := Run(ws, RunOptions{Phase: "test", Arguments: []string{"two"}, Quiet: true})
+	require.NoError(t, err)
+	assert.False(t, changed[0].CacheHit)
+}
+
+func TestRun_ImmutableLogsAndLatestPointer(t *testing.T) {
+	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
+		"logs": {
+			Package: config.PackageMeta{Name: "logs", Version: "1.0.0"},
+			Phases: map[string]*config.Phase{
+				"build": {Commands: []string{"echo durable"}},
+			},
+		},
+	})
+
+	first, err := Run(ws, RunOptions{Phase: "build", RunID: "run-one", NoCache: true, Quiet: true})
+	require.NoError(t, err)
+	second, err := Run(ws, RunOptions{Phase: "build", RunID: "run-two", NoCache: true, Quiet: true})
+	require.NoError(t, err)
+
+	assert.NotEqual(t, first[0].LogFile, second[0].LogFile)
+	assert.FileExists(t, first[0].LogFile)
+	assert.FileExists(t, second[0].LogFile)
+	latest := filepath.Join(ws.Root, workspace.MarkerDir, "logs", "logs.build.log")
+	latestData, err := os.ReadFile(latest)
+	require.NoError(t, err)
+	assert.Contains(t, string(latestData), "# run: run-two")
+}
+
+func TestRun_GenericEnvironmentDiagnostic(t *testing.T) {
+	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
+		"blocked": {
+			Package: config.PackageMeta{Name: "blocked", Version: "1.0.0"},
+			Phases: map[string]*config.Phase{
+				"build": {Commands: []string{"echo 'Operation not permitted' >&2; exit 1"}},
+			},
+		},
+	})
+
+	results, err := Run(ws, RunOptions{Phase: "build", Quiet: true})
+	require.Error(t, err)
+	require.Len(t, results, 1)
+	assert.Contains(t, results[0].Diagnostic, "execution environment")
+	assert.Contains(t, results[0].OutputExcerpt, "Operation not permitted")
+}
+
+func TestBudgetWriterBoundsTerminalOutput(t *testing.T) {
+	var output bytes.Buffer
+	budget := &outputBudget{remaining: 5, notice: "see log"}
+	w := &budgetWriter{budget: budget, w: &output}
+
+	n, err := w.Write([]byte("123456789"))
+	require.NoError(t, err)
+	assert.Equal(t, 9, n)
+	assert.Equal(t, "12345\n... see log\n", output.String())
+
+	n, err = w.Write([]byte("more"))
+	require.NoError(t, err)
+	assert.Equal(t, 4, n)
+	assert.Equal(t, "12345\n... see log\n", output.String(), "the notice should be emitted only once")
 }
 
 // ---------------------------------------------------------------------------
@@ -434,6 +633,7 @@ func TestRecordMetrics_WritesJSON(t *testing.T) {
 		{
 			Package:  "pkg-a",
 			Phase:    "build",
+			RunID:    "run-metrics",
 			ExitCode: 0,
 			Duration: 250 * time.Millisecond,
 		},
@@ -455,6 +655,7 @@ func TestRecordMetrics_WritesJSON(t *testing.T) {
 
 	assert.Equal(t, "pkg-a", metrics.Runs[0].Package)
 	assert.Equal(t, "build", metrics.Runs[0].Phase)
+	assert.Equal(t, "run-metrics", metrics.Runs[0].RunID)
 	assert.Equal(t, 0, metrics.Runs[0].ExitCode)
 	assert.Equal(t, int64(250), metrics.Runs[0].DurationMs)
 	assert.NotEmpty(t, metrics.Runs[0].Timestamp)
@@ -907,6 +1108,31 @@ func TestRecordMetrics_WriteError(t *testing.T) {
 		{Package: "p", Phase: "build", Duration: 100 * time.Millisecond},
 	})
 	assert.Error(t, err, "should fail when metrics file cannot be written")
+}
+
+// TestRun_LogFileCreationFails_RecordsError verifies that when the log path
+// cannot be created (e.g., logs/ exists as a regular file), the package result
+// surfaces a "creating log file" error and skips command execution entirely.
+func TestRun_LogFileCreationFails_RecordsError(t *testing.T) {
+	stampDir := t.TempDir()
+	pkgCfg := config.DefaultPackageConfig("blocked")
+	pkgCfg.Phases = map[string]*config.Phase{
+		"build": {Commands: []string{fmt.Sprintf("touch %s/should-not-exist.txt", stampDir)}},
+	}
+	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{"blocked": pkgCfg})
+
+	// Plant a regular file where the logs directory should go.
+	logsPath := filepath.Join(ws.Root, ".takumi", "logs")
+	require.NoError(t, os.WriteFile(logsPath, []byte("not a dir"), 0644))
+
+	results, _ := Run(ws, RunOptions{Phase: "build"})
+	require.Len(t, results, 1)
+	require.Error(t, results[0].Error)
+	assert.Contains(t, results[0].Error.Error(), "creating log file")
+
+	// Critical: the command MUST NOT have run.
+	_, statErr := os.Stat(filepath.Join(stampDir, "should-not-exist.txt"))
+	assert.True(t, os.IsNotExist(statErr), "command must not run when log file cannot be created")
 }
 
 func TestRun_ParallelFailure(t *testing.T) {

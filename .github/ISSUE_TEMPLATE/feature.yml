@@ -1,0 +1,26 @@
+name: Feature request
+description: Describe a missing workflow
+body:
+  - type: markdown
+    attributes:
+      value: Please redact credentials, private names and URLs. Use SECURITY.md for vulnerabilities.
+  - type: input
+    id: platform
+    attributes:
+      label: Takumi version, OS and architecture
+      placeholder: "takumi --version, macOS arm64"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What task are you trying to finish?
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Expected behavior
+      description: What command would you run and how would you tell it worked? Include the current workaround.
+    validations:
+      required: true

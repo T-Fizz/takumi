@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestValidateWorkspace_Valid(t *testing.T) {
@@ -18,6 +19,28 @@ func TestValidateWorkspace_EmptyName(t *testing.T) {
 	assert.Len(t, findings, 1)
 	assert.Equal(t, SeverityError, findings[0].Severity)
 	assert.Equal(t, "workspace.name", findings[0].Field)
+}
+
+// TestValidateWorkspace_WhitespaceNameRejectsAsEmpty pins down that a name
+// consisting only of whitespace is treated as an empty name (not silently accepted).
+func TestValidateWorkspace_WhitespaceNameRejectsAsEmpty(t *testing.T) {
+	cfg := DefaultWorkspaceConfig("   \t  ")
+	findings := ValidateWorkspace(cfg)
+	require.Len(t, findings, 1)
+	assert.Equal(t, SeverityError, findings[0].Severity)
+	assert.Equal(t, "workspace.name", findings[0].Field)
+	assert.Equal(t, "must not be empty", findings[0].Message)
+}
+
+// TestValidateWorkspace_WhitespaceSourceURLRejectsAsEmpty pins down that a
+// source URL of only whitespace is treated as missing.
+func TestValidateWorkspace_WhitespaceSourceURLRejectsAsEmpty(t *testing.T) {
+	cfg := DefaultWorkspaceConfig("test")
+	cfg.Workspace.Sources["repo"] = Source{URL: "  \t ", Path: "/some/path"}
+	findings := ValidateWorkspace(cfg)
+	require.Len(t, findings, 1)
+	assert.Equal(t, SeverityError, findings[0].Severity)
+	assert.Equal(t, "workspace.sources.repo.url", findings[0].Field)
 }
 
 func TestValidateWorkspace_InvalidAgent(t *testing.T) {
@@ -54,6 +77,53 @@ func TestValidateWorkspace_SourceMissingPath(t *testing.T) {
 	assert.Len(t, findings, 1)
 	assert.Equal(t, SeverityWarning, findings[0].Severity)
 	assert.Contains(t, findings[0].Field, "path")
+}
+
+func TestPipelineOrder_DeterministicDAG(t *testing.T) {
+	pipeline := Pipeline{Stages: map[string]PipelineStage{
+		"submit":      {Phase: "submit", Needs: []string{"archive"}},
+		"unit":        {Phase: "test"},
+		"integration": {Phase: "test-integration", Needs: []string{"unit"}},
+		"archive":     {Phase: "archive", Needs: []string{"integration"}},
+	}}
+
+	order, err := PipelineOrder(pipeline)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"unit", "integration", "archive", "submit"}, order)
+}
+
+func TestValidateWorkspace_PipelineUnknownNeed(t *testing.T) {
+	cfg := DefaultWorkspaceConfig("test")
+	cfg.Workspace.Pipelines["release"] = Pipeline{Stages: map[string]PipelineStage{
+		"submit": {Phase: "submit", Needs: []string{"missing"}},
+	}}
+
+	findings := ValidateWorkspace(cfg)
+	require.Len(t, findings, 1)
+	assert.Equal(t, SeverityError, findings[0].Severity)
+	assert.Contains(t, findings[0].Message, "unknown stage")
+}
+
+func TestValidateWorkspace_PipelineCycle(t *testing.T) {
+	cfg := DefaultWorkspaceConfig("test")
+	cfg.Workspace.Pipelines["release"] = Pipeline{Stages: map[string]PipelineStage{
+		"a": {Phase: "build", Needs: []string{"b"}},
+		"b": {Phase: "test", Needs: []string{"a"}},
+	}}
+
+	findings := ValidateWorkspace(cfg)
+	require.Len(t, findings, 1)
+	assert.Contains(t, findings[0].Message, "cycle")
+}
+
+func TestValidateWorkspace_PipelineStageFields(t *testing.T) {
+	cfg := DefaultWorkspaceConfig("test")
+	cfg.Workspace.Pipelines["release"] = Pipeline{Stages: map[string]PipelineStage{
+		"bad/name": {Confirmation: "sometimes", Packages: []string{""}},
+	}}
+
+	findings := ValidateWorkspace(cfg)
+	assert.Len(t, findings, 4)
 }
 
 func TestValidatePackage_Valid(t *testing.T) {

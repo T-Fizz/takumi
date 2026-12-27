@@ -1,9 +1,3 @@
-# Load .env if present (API keys, etc.)
-ifneq (,$(wildcard .env))
-include .env
-export
-endif
-
 BINARY := takumi
 MODULE := github.com/tfitz/takumi
 BUILD_DIR := build
@@ -13,11 +7,11 @@ COVER_DIR := coverage
 
 build:
 	go build -o $(BUILD_DIR)/$(BINARY) ./cmd/takumi
-	ln -sf $(BINARY) $(BUILD_DIR)/t
+
 
 install:
 	go install ./cmd/takumi
-	@ln -sf "$$(go env GOPATH)/bin/takumi" "$$(go env GOPATH)/bin/t" 2>/dev/null || true
+
 
 test:
 	go test ./...
@@ -37,54 +31,35 @@ cover-html: cover
 TESTDATA := testdata
 
 integration-test: build
-	@command -v npx >/dev/null 2>&1 || { echo "Error: npx not found. Install Node.js 18+."; exit 1; }
-	@mkdir -p $(TESTDATA)
-	cd tests/integration/promptfoo && TAKUMI_BIN=../../../$(BUILD_DIR)/$(BINARY) npx --yes promptfoo@latest eval --no-cache -o ../../../$(TESTDATA)/promptfoo-results.txt -o ../../../$(TESTDATA)/promptfoo-results.json
-	go test ./tests/integration/mcp/ -v
-	@echo ""
-	@echo "Test logs:"
-	@ls -1 $(TESTDATA)/*.log $(TESTDATA)/promptfoo-results.* 2>/dev/null | sed 's/^/  /'
+	sh tests/integration/promptfoo/offline.sh
+	go test -count=1 ./tests/integration/mcp
 
 integration-test-llm: build
 	@command -v npx >/dev/null 2>&1 || { echo "Error: npx not found. Install Node.js 18+."; exit 1; }
 	@test -n "$$ANTHROPIC_API_KEY" || { echo "Error: ANTHROPIC_API_KEY not set."; exit 1; }
-	cd tests/integration/promptfoo && TAKUMI_BIN=../../../$(BUILD_DIR)/$(BINARY) npx --yes promptfoo@latest eval -c promptfooconfig.llm.yaml --no-cache
+	cd tests/integration/promptfoo && TAKUMI_BIN=../../../$(BUILD_DIR)/$(BINARY) $(CURDIR)/tests/integration/promptfoo/node_modules/.bin/promptfoo eval -c promptfooconfig.llm.yaml --no-cache
 
 benchmark: build
 	@command -v npx >/dev/null 2>&1 || { echo "Error: npx not found. Install Node.js 18+."; exit 1; }
-	cd tests/benchmark && TAKUMI_BIN=../../$(BUILD_DIR)/$(BINARY) npx --yes promptfoo@latest eval --no-cache
+	cd tests/benchmark && TAKUMI_BIN=../../$(BUILD_DIR)/$(BINARY) $(CURDIR)/tests/integration/promptfoo/node_modules/.bin/promptfoo eval --no-cache
 
 benchmark-llm: build
 	@command -v npx >/dev/null 2>&1 || { echo "Error: npx not found. Install Node.js 18+."; exit 1; }
 	@test -n "$$ANTHROPIC_API_KEY" || { echo "Error: ANTHROPIC_API_KEY not set."; exit 1; }
-	cd tests/benchmark && TAKUMI_BIN=../../$(BUILD_DIR)/$(BINARY) npx --yes promptfoo@latest eval -c promptfooconfig.llm.yaml --no-cache
+	cd tests/benchmark && TAKUMI_BIN=../../$(BUILD_DIR)/$(BINARY) $(CURDIR)/tests/integration/promptfoo/node_modules/.bin/promptfoo eval -c promptfooconfig.llm.yaml --no-cache
 
-PYTHON := $(shell python3 -c "import anthropic" 2>/dev/null && echo python3 || echo python3.12)
+benchmark-perf benchmark-perf-multi:
+	python3 -B -m unittest discover -s tests/benchmark/perf
 
-benchmark-perf: build
-	@test -n "$$ANTHROPIC_API_KEY" || { echo "Error: ANTHROPIC_API_KEY not set."; exit 1; }
-	@$(PYTHON) -c "import anthropic" 2>/dev/null || { echo "Error: anthropic package not found. Run: pip install anthropic"; exit 1; }
-	TAKUMI_BIN=$(BUILD_DIR)/$(BINARY) $(PYTHON) tests/benchmark/perf/benchmark.py $(ARGS)
+benchmark-iterate:
+	@echo 'Retired unsafe host runner. See docs/dev/benchmarks.md.' >&2
+	@exit 1
 
-benchmark-perf-multi: build
-	@test -n "$$ANTHROPIC_API_KEY" || { echo "Error: ANTHROPIC_API_KEY not set."; exit 1; }
-	@$(PYTHON) -c "import anthropic" 2>/dev/null || { echo "Error: anthropic package not found. Run: pip install anthropic"; exit 1; }
-	@for model in claude-haiku-4-5-20251001 claude-sonnet-4-6; do \
-		echo "=== Benchmarking $$model ==="; \
-		BENCH_MODEL=$$model \
-		BENCH_OUTPUT=tests/benchmark/perf/results-$$(echo $$model | sed 's/claude-//;s/-20.*//').json \
-		TAKUMI_BIN=$(BUILD_DIR)/$(BINARY) $(PYTHON) tests/benchmark/perf/benchmark.py $(ARGS); \
-	done
-	$(PYTHON) tests/benchmark/perf/combine-results.py \
-		--input-dir tests/benchmark/perf/ \
-		--output tests/benchmark/perf/results-combined.json
-
-benchmark-iterate: build
-	@test -n "$$ANTHROPIC_API_KEY" || { echo "Error: ANTHROPIC_API_KEY not set."; exit 1; }
-	@$(PYTHON) -c "import anthropic" 2>/dev/null || { echo "Error: anthropic package not found. Run: pip install anthropic"; exit 1; }
-	TAKUMI_BIN=$(BUILD_DIR)/$(BINARY) $(PYTHON) tests/benchmark/iterative/benchmark.py $(ARGS)
-
-test-all: test integration-test
+test-all: test integration-test benchmark-perf
+	PATH="$(CURDIR)/build:$$PATH" sh examples/quickstart/demo.sh
+	python3 tests/installer.py
+	python3 tests/onboarding.py
+	sh tests/sibling-repos.sh
 
 clean:
 	rm -rf $(BUILD_DIR) $(COVER_DIR)

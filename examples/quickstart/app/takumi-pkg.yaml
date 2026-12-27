@@ -1,0 +1,10 @@
+package:
+  name: app
+  version: 1.0.0
+dependencies:
+  - shared
+phases:
+  build:
+    commands:
+      - cat ../.takumi/message suffix > ../.takumi/greeting
+      - echo app >> ../.takumi/executed

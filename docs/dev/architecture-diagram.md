@@ -120,7 +120,7 @@ flowchart LR
     CACHECHECK -->|yes| SKIP["Skip<br/>(cached)"]
     CACHECHECK -->|no| RUN["Execute<br/>pre + commands + post"]
 
-    RUN --> LOG["Write to<br/>.takumi/logs/"]
+    RUN --> LOG["Write immutable log to<br/>.takumi/logs/&lt;run-id&gt;/<br/>update latest pointer"]
     RUN --> RESULT{"Exit<br/>code?"}
 
     RESULT -->|0| WRITECACHE["Write cache<br/>entry"]
@@ -129,8 +129,14 @@ flowchart LR
     SKIP --> NEXT
 
     NEXT --> METRICS["Record<br/>metrics"]
-    METRICS --> SUMMARY["Print<br/>summary"]
+    METRICS --> RUNJSON["Write versioned<br/>run summary JSON"]
+    RUNJSON --> SUMMARY["Print<br/>summary"]
 ```
+
+Workspace pipelines add a second DAG above this package execution pipeline.
+Each pipeline stage invokes one existing phase for all matching packages or an
+explicit package subset. Stage `needs` relationships are validated for missing
+references and cycles before execution.
 
 ## Dynamic Phase Registration
 
@@ -236,9 +242,10 @@ sequenceDiagram
     MCP->>Exec: Run(phase: "build", packages: ["api"])
     Exec->>FS: Check cache key
     Exec->>FS: Execute sh -c commands
-    Exec->>FS: Write .takumi/logs/api.build.log
-    Exec-->>MCP: Result{exitCode, duration, logFile}
-    MCP-->>Agent: {status: "passed", log: ".takumi/logs/api.build.log"}
+    Exec->>FS: Write .takumi/logs/&lt;run-id&gt;/api.build.log
+    Exec->>FS: Update .takumi/logs/api.build.log latest pointer
+    Exec-->>MCP: Result{runID, exitCode, duration, logFile}
+    MCP-->>Agent: {status: "passed", run: "&lt;run-id&gt;", log: ".takumi/logs/&lt;run-id&gt;/api.build.log"}
 ```
 
 ## Internal Dependency Graph

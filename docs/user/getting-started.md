@@ -1,9 +1,11 @@
 # Getting Started
 
+[Follow two independent repositories](#independent-repositories) or [try the disposable demo](../../examples/quickstart/README.md).
+
 ## Installation
 
 ```bash
-go install github.com/tfitz/takumi@latest
+brew install T-Fizz/tap/takumi
 ```
 
 Or build from source:
@@ -15,7 +17,7 @@ make build        # → ./build/takumi
 make install      # → $GOPATH/bin/takumi
 ```
 
-Requires Go 1.26+.
+Source builds require Go 1.26.2 or newer. Prebuilt binaries run without Go.
 
 ### Shell Alias
 
@@ -32,6 +34,17 @@ t init my-project
 t build
 t status
 ```
+
+## Independent repositories
+
+One executable on PATH serves all your projects. For example, from the directory containing two sibling repos, initialize each once.
+
+```sh
+(cd service && takumi init --agent codex)
+(cd client && takumi init --agent none)
+```
+
+Each repo gets its own takumi.yaml, takumi-pkg.yaml and .takumi directory. Edit the scaffolded commands and review them with `takumi build --dry-run`. Existing initialized projects can use `takumi agent setup codex`. To coordinate cross-repo builds, use one workspace rooted above the checkouts instead.
 
 ## Create a New Project
 
@@ -50,7 +63,7 @@ my-project/
 └── takumi-pkg.yaml       # Root package config
 ```
 
-During init, Takumi asks which AI agent you use (Claude, Cursor, Copilot, Windsurf, Cline, Kiro) and creates the appropriate config file. Pass `--agent claude` to skip the prompt.
+During init, Takumi asks which AI agent you use (Claude, Cursor, Copilot, Windsurf, Cline, Kiro, Codex) and creates the appropriate config file. Pass `--agent claude` to skip the prompt.
 
 ## Edit Your Package Config
 
@@ -79,6 +92,8 @@ takumi test                      # Run tests
 takumi status                    # See workspace dashboard
 ```
 
+For Codex, see [agent setup](ai-skills.md).
+
 ## MCP Setup (Claude Code)
 
 If you use Claude Code, Takumi can be operated directly by the AI agent via the MCP server. Add a `.mcp.json` file to your project root:
@@ -101,4 +116,4 @@ Once configured, Claude Code can call `takumi_build`, `takumi_test`, `takumi_aff
 - [Onboarding an Existing Project](onboarding-existing-project.md) — add Takumi to code you already have
 - [Commands Reference](commands.md) — every command and flag
 - [Configuration Reference](configuration.md) — all three config file formats
-- [AI Agent Setup](ai-agent-setup.md) — supported agents and MCP integration
+- [AI Agent Setup](ai-skills.md) — supported agents and MCP integration

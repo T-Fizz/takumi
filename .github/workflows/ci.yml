@@ -1,0 +1,107 @@
+name: Checks
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      candidate:
+        type: string
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.candidate || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
+        with:
+          node-version: '24.15.0'
+      - name: Pull request metadata
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python3 scripts/release.py title
+      - name: Deterministic checks
+        run: |
+          test -z "$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
+          go mod verify
+          go vet ./...
+          npm ci --prefix tests/integration/promptfoo --ignore-scripts --no-fund --no-audit
+          make test-all
+          go test -race -count=1 ./...
+          sh scripts/ci-docs.sh
+      - name: Exercise isolated grading with canned answers
+        run: |
+          set -eu
+          mkdir -p build/isolated-pilot
+          CGO_ENABLED=0 go build -o build/isolated-pilot/takumi ./cmd/takumi
+          docker build -t takumi-pilot-rehearsal:local -f tests/benchmark/perf/Dockerfile build/isolated-pilot
+          python3 -B tests/benchmark/perf/rehearse.py
+      - name: Offline simulations and workflow checks
+        run: |
+          python3 -B -m unittest discover -s scripts
+          python3 scripts/site.py --check
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.9
+      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a
+        with:
+          version: v2.15.4
+          args: release --snapshot --clean --skip=publish
+      - run: python3 scripts/archives.py dist
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.candidate || github.sha }}
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Native CLI smoke
+        shell: bash
+        run: |
+          set -eu
+          go build -o build/takumi.exe ./cmd/takumi
+          export PATH="$PWD/build:$PATH"
+          takumi.exe --version
+          cd "$RUNNER_TEMP"
+          takumi.exe init --root smoke --agent codex
+          cd smoke
+          takumi.exe validate
+          takumi.exe graph
+          takumi.exe build --dry-run
+      - if: runner.os == 'macOS'
+        run: python3 tests/installer.py
+  required:
+    if: always()
+    needs: [quality, native]
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          QUALITY: ${{ needs.quality.result }}
+          NATIVE: ${{ needs.native.result }}
+        run: test "$QUALITY" = success && test "$NATIVE" = success

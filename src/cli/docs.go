@@ -27,8 +27,8 @@ var docsCmd = &cobra.Command{
 var docsGenerateCmd = &cobra.Command{
 	Use:   "generate",
 	Short: "Regenerate docs from code and config",
-	Long: `Extract documentation from Cobra commands, config structs, and workspace state.`,
-	RunE: runDocsGenerate,
+	Long:  `Extract documentation from Cobra commands, config structs, and workspace state.`,
+	RunE:  runDocsGenerate,
 }
 
 var docsCheckCmd = &cobra.Command{
@@ -57,6 +57,31 @@ var docsHookRemoveCmd = &cobra.Command{
 	RunE:  runDocsHookRemove,
 }
 
+func generateCommandPages(dir string) error {
+	rootCmd.DisableAutoGenTag = true
+	if err := cobradoc.GenMarkdownTreeCustom(rootCmd, dir, func(string) string { return "" }, func(name string) string { return name }); err != nil {
+		return err
+	}
+	pages, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, page := range pages {
+		if page.IsDir() || !strings.HasPrefix(page.Name(), "takumi") || !strings.HasSuffix(page.Name(), ".md") {
+			continue
+		}
+		path := filepath.Join(dir, page.Name())
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, []byte(strings.TrimRight(string(data), "\n")+"\n"), 0644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func runDocsGenerate(cmd *cobra.Command, args []string) error {
 	ws := requireWorkspace()
 
@@ -76,14 +101,8 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("creating commands dir: %w", err)
 	}
 
-	linkHandler := func(name string) string {
-		// Convert "takumi_build.md" to "takumi_build.md" (keep flat)
-		return name
-	}
-	filePrepender := func(filename string) string {
-		return ""
-	}
-	if err := cobradoc.GenMarkdownTreeCustom(rootCmd, cmdDir, filePrepender, linkHandler); err != nil {
+	rootCmd.DisableAutoGenTag = true
+	if err := generateCommandPages(cmdDir); err != nil {
 		return fmt.Errorf("generating command docs: %w", err)
 	}
 
@@ -121,7 +140,7 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 	cfgBuf.WriteString("  settings:\n")
 	cfgBuf.WriteString("    parallel: <bool>       # Enable parallel builds (default: true)\n")
 	cfgBuf.WriteString("  ai:\n")
-	cfgBuf.WriteString("    agent: <string>        # AI agent (claude, cursor, copilot, windsurf, cline, kiro)\n")
+	cfgBuf.WriteString("    agent: <string>        # AI agent (claude, cursor, copilot, windsurf, cline, kiro, codex)\n")
 	cfgBuf.WriteString("    instructions: <string> # Path to takumi-ai.yaml\n")
 	cfgBuf.WriteString("```\n\n")
 
@@ -197,22 +216,24 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("creating dev docs directory: %w", err)
 	}
 
-	devPkgDoc, err := generateDevPackages(ws.Root)
-	if err != nil {
-		fmt.Println(ui.Warn("Skipping dev/packages.md: " + err.Error()))
-	} else {
-		devPkgPath := filepath.Join(devDir, "packages.md")
-		if err := os.WriteFile(devPkgPath, []byte(devPkgDoc), 0644); err != nil {
-			return fmt.Errorf("writing dev/packages.md: %w", err)
+	if _, err := os.Stat(filepath.Join(ws.Root, "src")); err == nil {
+		devPkgDoc, err := generateDevPackages(ws.Root)
+		if err != nil {
+			return err
+		} else {
+			devPkgPath := filepath.Join(devDir, "packages.md")
+			if err := os.WriteFile(devPkgPath, []byte(devPkgDoc), 0644); err != nil {
+				return fmt.Errorf("writing dev/packages.md: %w", err)
+			}
+			fmt.Println(ui.StepDone("Generated " + ui.FilePath("docs/dev/packages.md")))
 		}
-		fmt.Println(ui.StepDone("Generated " + ui.FilePath("docs/dev/packages.md")))
-	}
 
+	}
 	// 6. Dev: architecture directory layout
 	archPath := filepath.Join(devDir, "architecture.md")
 	if _, err := os.Stat(archPath); err == nil {
 		if updated, patchErr := patchArchitectureLayout(archPath, ws.Root); patchErr != nil {
-			fmt.Println(ui.Warn("Skipping architecture.md layout update: " + patchErr.Error()))
+			return patchErr
 		} else if updated {
 			fmt.Println(ui.StepDone("Updated directory layout in " + ui.FilePath("docs/dev/architecture.md")))
 		}
@@ -290,12 +311,26 @@ func runDocsCheck(cmd *cobra.Command, args []string) error {
 	fmt.Println(ui.SectionHeader.Render("Checking Documentation"))
 	fmt.Println()
 
+	rootCmd.DisableAutoGenTag = true
+	if err := generateCommandPages(tmpDir); err != nil {
+		return err
+	}
+	names, err := os.ReadDir(tmpDir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range names {
+		page := entry.Name()
+		files = append(files, docFile{name: "docs/user/commands/" + page, generate: func() (string, error) {
+			content, err := os.ReadFile(filepath.Join(tmpDir, page))
+			return string(content), err
+		}})
+	}
 	drifted := 0
 	for _, f := range files {
 		generated, err := f.generate()
 		if err != nil {
-			fmt.Println(ui.Warn(fmt.Sprintf("Skipping %s: %s", f.name, err)))
-			continue
+			return fmt.Errorf("checking %s: %w", f.name, err)
 		}
 
 		existing, err := os.ReadFile(filepath.Join(ws.Root, f.name))
@@ -304,8 +339,7 @@ func runDocsCheck(cmd *cobra.Command, args []string) error {
 			drifted++
 			continue
 		} else if err != nil {
-			fmt.Println(ui.Warn(fmt.Sprintf("Skipping %s: %s", f.name, err)))
-			continue
+			return fmt.Errorf("checking %s: %w", f.name, err)
 		}
 
 		if string(existing) != generated {
@@ -369,11 +403,12 @@ func generateDevPackages(wsRoot string) (string, error) {
 	buf.WriteString("# Package Reference\n\n")
 	buf.WriteString("Auto-generated from Go source via `takumi docs generate`.\n\n")
 	buf.WriteString("Import path: `github.com/tfitz/takumi/src/<package>`.\n\n")
+	buf.WriteString("Clone the public source from https://github.com/T-Fizz/takumi. Local builds use the module path declared in go.mod.\n\n")
 
 	for _, pkg := range pkgDirs {
 		doc, err := goDocOutput(wsRoot, "./src/"+pkg+"/")
 		if err != nil {
-			continue
+			return "", err
 		}
 
 		// Parse the go doc output
@@ -515,14 +550,14 @@ func generateDirectoryLayout(wsRoot string) string {
 
 	// Descriptions for known packages
 	descs := map[string]string{
-		"agent":    "Multi-turn LLM agent loop (Anthropic, OpenAI)",
-		"cache":    "Content-addressed build cache",
-		"cli":      "Cobra commands (one per command group)",
-		"config":   "YAML config parsing and validation",
-		"executor": "Phase execution, parallelism, logging",
-		"graph":    "Dependency DAG, topological sort",
-		"mcp":      "MCP server (Model Context Protocol)",
-		"ui":       "Terminal styling (lipgloss)",
+		"agent":     "Multi-turn LLM agent loop (Anthropic, OpenAI)",
+		"cache":     "Content-addressed build cache",
+		"cli":       "Cobra commands (one per command group)",
+		"config":    "YAML config parsing and validation",
+		"executor":  "Phase execution, parallelism, logging",
+		"graph":     "Dependency DAG, topological sort",
+		"mcp":       "MCP server (Model Context Protocol)",
+		"ui":        "Terminal styling (lipgloss)",
 		"workspace": "Workspace detection, package discovery, git utilities",
 	}
 

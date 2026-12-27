@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -34,7 +35,7 @@ func (f Finding) String() string {
 
 var validAgents = map[string]bool{
 	"claude": true, "cursor": true, "copilot": true,
-	"windsurf": true, "cline": true, "kiro": true, "none": true,
+	"windsurf": true, "cline": true, "kiro": true, "codex": true, "none": true,
 }
 
 var validStrategies = map[string]bool{
@@ -61,7 +62,7 @@ func ValidateWorkspace(cfg *WorkspaceConfig) []Finding {
 			findings = append(findings, Finding{
 				Severity: SeverityError,
 				Field:    "workspace.ai.agent",
-				Message:  fmt.Sprintf("%q is not a supported agent (claude, cursor, copilot, windsurf, cline, kiro, none)", agent),
+				Message:  fmt.Sprintf("%q is not a supported agent (claude, cursor, copilot, windsurf, cline, kiro, codex, none)", agent),
 			})
 		}
 	}
@@ -80,6 +81,61 @@ func ValidateWorkspace(cfg *WorkspaceConfig) []Finding {
 				Field:    fmt.Sprintf("workspace.sources.%s.path", name),
 				Message:  "not set — will use source name as path",
 			})
+		}
+	}
+
+	var pipelineNames []string
+	for name := range cfg.Workspace.Pipelines {
+		pipelineNames = append(pipelineNames, name)
+	}
+	sort.Strings(pipelineNames)
+	for _, pipelineName := range pipelineNames {
+		pipeline := cfg.Workspace.Pipelines[pipelineName]
+		field := "workspace.pipelines." + pipelineName
+		if strings.TrimSpace(pipelineName) == "" {
+			findings = append(findings, Finding{Severity: SeverityError, Field: "workspace.pipelines", Message: "pipeline name must not be empty"})
+		}
+		if len(pipeline.Stages) == 0 {
+			findings = append(findings, Finding{Severity: SeverityError, Field: field + ".stages", Message: "must define at least one stage"})
+			continue
+		}
+
+		var stageNames []string
+		for name := range pipeline.Stages {
+			stageNames = append(stageNames, name)
+		}
+		sort.Strings(stageNames)
+		hasMissingNeed := false
+		for _, stageName := range stageNames {
+			stage := pipeline.Stages[stageName]
+			stageField := field + ".stages." + stageName
+			if strings.TrimSpace(stageName) == "" {
+				findings = append(findings, Finding{Severity: SeverityError, Field: field + ".stages", Message: "stage name must not be empty"})
+			} else if stageName == "." || stageName == ".." || strings.ContainsAny(stageName, `/\`) {
+				findings = append(findings, Finding{Severity: SeverityError, Field: stageField, Message: "name must not contain path separators"})
+			}
+			if strings.TrimSpace(stage.Phase) == "" {
+				findings = append(findings, Finding{Severity: SeverityError, Field: stageField + ".phase", Message: "must not be empty"})
+			}
+			if stage.Confirmation != "" && stage.Confirmation != "required" {
+				findings = append(findings, Finding{Severity: SeverityError, Field: stageField + ".confirmation", Message: "must be \"required\" or omitted"})
+			}
+			for _, packageName := range stage.Packages {
+				if strings.TrimSpace(packageName) == "" {
+					findings = append(findings, Finding{Severity: SeverityError, Field: stageField + ".packages", Message: "package name must not be empty"})
+				}
+			}
+			for _, need := range stage.Needs {
+				if _, exists := pipeline.Stages[need]; !exists {
+					hasMissingNeed = true
+					findings = append(findings, Finding{Severity: SeverityError, Field: stageField + ".needs", Message: fmt.Sprintf("references unknown stage %q", need)})
+				}
+			}
+		}
+		if !hasMissingNeed {
+			if _, err := PipelineOrder(pipeline); err != nil {
+				findings = append(findings, Finding{Severity: SeverityError, Field: field + ".stages", Message: err.Error()})
+			}
 		}
 	}
 

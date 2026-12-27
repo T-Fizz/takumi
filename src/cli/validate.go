@@ -110,6 +110,35 @@ func runValidate(cmd *cobra.Command, args []string) error {
 		fmt.Println(ui.StepDone("Dependency graph — no cycles"))
 	}
 
+	// 7. Cross-validation: pipeline package and phase targets
+	var pipelineNames []string
+	for name := range ws.Config.Workspace.Pipelines {
+		pipelineNames = append(pipelineNames, name)
+	}
+	sort.Strings(pipelineNames)
+	for _, name := range pipelineNames {
+		pipeline := ws.Config.Workspace.Pipelines[name]
+		if _, orderErr := config.PipelineOrder(pipeline); orderErr != nil {
+			continue // structural finding was already emitted above
+		}
+		validPhases := true
+		for _, stage := range pipeline.Stages {
+			if strings.TrimSpace(stage.Phase) == "" {
+				validPhases = false
+				break
+			}
+		}
+		if !validPhases {
+			continue
+		}
+		if targetErr := validatePipelineTargets(ws, name, pipeline); targetErr != nil {
+			fmt.Printf("  %s %s\n", ui.Cross(""), targetErr)
+			errors++
+		} else {
+			fmt.Println(ui.StepDone("Pipeline " + ui.Bold.Render(name) + " — targets valid"))
+		}
+	}
+
 	// Summary
 	fmt.Println()
 	if errors == 0 && warnings == 0 {

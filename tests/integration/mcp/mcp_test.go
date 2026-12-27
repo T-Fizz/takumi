@@ -81,8 +81,7 @@ type transcript struct {
 
 func newTranscript(t *testing.T, name string) *transcript {
 	t.Helper()
-	logDir := filepath.Join("..", "..", "..", "testdata")
-	os.MkdirAll(logDir, 0755)
+	logDir := t.TempDir()
 	path := filepath.Join(logDir, name+".log")
 	f, err := os.Create(path)
 	require.NoError(t, err)

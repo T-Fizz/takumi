@@ -3,6 +3,7 @@
 package executor
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tfitz/takumi/src/cache"
@@ -21,28 +23,63 @@ import (
 
 // Result captures the outcome of running a phase for a package.
 type Result struct {
-	Package  string
-	Phase    string
-	ExitCode int
-	Duration time.Duration
-	Error    error
-	LogFile  string
-	CacheHit bool // true if this result was served from cache
+	Package       string
+	Phase         string
+	Stage         string
+	RunID         string
+	ExitCode      int
+	Duration      time.Duration
+	Error         error
+	LogFile       string
+	OutputExcerpt string
+	Diagnostic    string
+	CacheHit      bool // true if this result was served from cache
 }
 
 // RunOptions controls execution behavior.
 type RunOptions struct {
-	Phase    string   // phase to run (build, test, or custom)
-	Packages []string // specific packages (nil = all)
-	Parallel bool     // run levels in parallel
-	NoCache  bool     // skip cache lookup and force execution
-	Quiet    bool     // suppress terminal output (log files still written)
+	Phase       string   // phase to run (build, test, or custom)
+	Packages    []string // specific packages (nil = all)
+	Arguments   []string // opaque arguments appended to each main phase command
+	RunID       string   // optional caller-supplied run ID
+	Stage       string   // optional pipeline stage name
+	Parallel    bool     // run levels in parallel
+	NoCache     bool     // skip cache lookup and force execution
+	Quiet       bool     // suppress terminal output (log files still written)
+	Verbose     bool     // stream complete output instead of the bounded default
+	SkipSummary bool     // pipeline orchestration writes one aggregate summary
 }
+
+const (
+	defaultTerminalOutputLimit = 64 * 1024
+	failureExcerptLimit        = 2 * 1024
+)
+
+var runSequence atomic.Uint64
 
 // Run executes a phase across workspace packages in dependency order.
 // When caching is enabled (the default), packages with unchanged source
 // files, config, and dependencies are skipped automatically.
-func Run(ws *workspace.Info, opts RunOptions) ([]Result, error) {
+func Run(ws *workspace.Info, opts RunOptions) (results []Result, runErr error) {
+	started := time.Now()
+	if opts.RunID == "" {
+		opts.RunID = NewRunID()
+	}
+	if opts.RunID == "." || opts.RunID == ".." || filepath.Base(opts.RunID) != opts.RunID {
+		return nil, fmt.Errorf("invalid run ID %q", opts.RunID)
+	}
+	if opts.Stage != "" && (opts.Stage == "." || opts.Stage == ".." || filepath.Base(opts.Stage) != opts.Stage) {
+		return nil, fmt.Errorf("invalid stage name %q", opts.Stage)
+	}
+	if !opts.SkipSummary {
+		defer func() {
+			summary := NewPhaseRunSummary(opts, results, runErr, started, time.Now())
+			if err := WriteRunSummary(ws.Root, summary); err != nil && runErr == nil {
+				runErr = fmt.Errorf("writing run summary: %w", err)
+			}
+		}()
+	}
+
 	// Build graph
 	g := graph.New()
 	for name, pkg := range ws.Packages {
@@ -124,7 +161,7 @@ func runCached(ws *workspace.Info, pkgName string, opts RunOptions, store *cache
 	}
 
 	configPath := filepath.Join(pkg.Dir, workspace.PackageFile)
-	key, fileCount, err := cache.ComputeKey(pkg.Dir, configPath, opts.Phase, depKeys, ws.Config.Workspace.Ignore)
+	key, fileCount, err := cache.ComputeKey(pkg.Dir, configPath, opts.Phase, depKeys, ws.Config.Workspace.Ignore, opts.Arguments)
 	if err != nil {
 		// Can't compute key — run without caching
 		return runPhase(ws, pkgName, opts)
@@ -137,6 +174,8 @@ func runCached(ws *workspace.Info, pkgName string, opts RunOptions, store *cache
 			return Result{
 				Package:  pkgName,
 				Phase:    opts.Phase,
+				Stage:    opts.Stage,
+				RunID:    opts.RunID,
 				CacheHit: true,
 			}
 		}
@@ -222,7 +261,7 @@ func runCachedLocal(ws *workspace.Info, pkgName string, opts RunOptions, store *
 	}
 
 	configPath := filepath.Join(pkg.Dir, workspace.PackageFile)
-	key, fileCount, err := cache.ComputeKey(pkg.Dir, configPath, opts.Phase, depKeys, ws.Config.Workspace.Ignore)
+	key, fileCount, err := cache.ComputeKey(pkg.Dir, configPath, opts.Phase, depKeys, ws.Config.Workspace.Ignore, opts.Arguments)
 	if err != nil {
 		return runPhase(ws, pkgName, opts)
 	}
@@ -233,6 +272,8 @@ func runCachedLocal(ws *workspace.Info, pkgName string, opts RunOptions, store *
 			return Result{
 				Package:  pkgName,
 				Phase:    opts.Phase,
+				Stage:    opts.Stage,
+				RunID:    opts.RunID,
 				CacheHit: true,
 			}
 		}
@@ -263,6 +304,8 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) Result {
 	result := Result{
 		Package: pkgName,
 		Phase:   phase,
+		Stage:   opts.Stage,
+		RunID:   opts.RunID,
 	}
 
 	phaseConfig := pkg.Config.Phases[phase]
@@ -273,7 +316,11 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) Result {
 	}
 
 	// Prepare log file
-	logDir := filepath.Join(ws.Root, workspace.MarkerDir, "logs")
+	logRoot := filepath.Join(ws.Root, workspace.MarkerDir, "logs")
+	logDir := filepath.Join(logRoot, opts.RunID)
+	if opts.Stage != "" {
+		logDir = filepath.Join(logDir, opts.Stage)
+	}
 	os.MkdirAll(logDir, 0755)
 	logPath := filepath.Join(logDir, fmt.Sprintf("%s.%s.log", pkgName, phase))
 	logFile, err := os.Create(logPath)
@@ -284,10 +331,12 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) Result {
 	}
 	defer logFile.Close()
 	result.LogFile = logPath
+	_ = updateLatestLog(logRoot, logPath, pkgName, phase)
 
 	// Write header to log
 	fmt.Fprintf(logFile, "# takumi %s %s\n", phase, pkgName)
 	fmt.Fprintf(logFile, "# started: %s\n", start.Format(time.RFC3339))
+	fmt.Fprintf(logFile, "# run: %s\n", opts.RunID)
 	fmt.Fprintf(logFile, "# cwd: %s\n\n", pkg.Dir)
 
 	// Build env vars
@@ -301,16 +350,24 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) Result {
 		}
 	}
 
-	// Run commands: pre → commands → post
-	allCmds := make([]string, 0)
-	allCmds = append(allCmds, phaseConfig.Pre...)
-	allCmds = append(allCmds, phaseConfig.Commands...)
-	allCmds = append(allCmds, phaseConfig.Post...)
+	var tail tailBuffer
+	tail.limit = failureExcerptLimit
+	budget := &outputBudget{remaining: defaultTerminalOutputLimit, notice: "output truncated; full log: " + logPath}
 
-	for _, cmdStr := range allCmds {
-		fmt.Fprintf(logFile, "$ %s\n", cmdStr)
+	runCommand := func(cmdStr string, passArguments bool) error {
+		fmt.Fprintf(logFile, "$ %s\n", formatLoggedCommand(cmdStr, passArguments, opts.Arguments))
 
-		cmd := exec.Command("sh", "-c", cmdStr)
+		script := cmdStr
+		shellArgs := []string{"-c", script}
+		if passArguments && len(opts.Arguments) > 0 {
+			// Pass arguments through positional parameters rather than interpolating
+			// them into the shell program. This keeps arbitrary values opaque.
+			script += ` "$@"`
+			shellArgs = []string{"-c", script, "takumi-phase"}
+			shellArgs = append(shellArgs, opts.Arguments...)
+		}
+
+		cmd := exec.Command("sh", shellArgs...)
 		cmd.Dir = pkg.Dir
 		cmd.Env = env
 
@@ -322,25 +379,161 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) Result {
 			termOut = io.Discard
 			termErr = io.Discard
 		}
-		cmd.Stdout = io.MultiWriter(logFile, &prefixWriter{prefix: prefix, w: termOut})
-		cmd.Stderr = io.MultiWriter(logFile, &prefixWriter{prefix: prefix, w: termErr})
+		stdout := io.Writer(&prefixWriter{prefix: prefix, w: termOut})
+		stderr := io.Writer(&prefixWriter{prefix: prefix, w: termErr})
+		if !opts.Verbose && !opts.Quiet {
+			stdout = &budgetWriter{budget: budget, w: stdout}
+			stderr = &budgetWriter{budget: budget, w: stderr}
+		}
+		cmd.Stdout = io.MultiWriter(logFile, &tail, stdout)
+		cmd.Stderr = io.MultiWriter(logFile, &tail, stderr)
 
 		if err := cmd.Run(); err != nil {
-			result.ExitCode = cmd.ProcessState.ExitCode()
+			result.ExitCode = -1
+			if cmd.ProcessState != nil {
+				result.ExitCode = cmd.ProcessState.ExitCode()
+			}
 			result.Error = err
 			result.Duration = time.Since(start)
+			result.OutputExcerpt = strings.TrimSpace(tail.String())
+			result.Diagnostic = diagnoseFailure(result.OutputExcerpt)
 
 			fmt.Fprintf(logFile, "\n# exit code: %d\n", result.ExitCode)
 			fmt.Fprintf(logFile, "# duration: %s\n", result.Duration)
-			return result
+			return err
 		}
 		fmt.Fprintln(logFile)
+		return nil
+	}
+
+	// Run commands: pre → commands → post. Opaque passthrough arguments
+	// are intentionally applied only to the main commands.
+	for _, cmdStr := range phaseConfig.Pre {
+		if err := runCommand(cmdStr, false); err != nil {
+			return result
+		}
+	}
+	for _, cmdStr := range phaseConfig.Commands {
+		if err := runCommand(cmdStr, true); err != nil {
+			return result
+		}
+	}
+	for _, cmdStr := range phaseConfig.Post {
+		if err := runCommand(cmdStr, false); err != nil {
+			return result
+		}
 	}
 
 	result.Duration = time.Since(start)
 	fmt.Fprintf(logFile, "# exit code: 0\n")
 	fmt.Fprintf(logFile, "# duration: %s\n", result.Duration)
 	return result
+}
+
+// NewRunID creates a process-unique, time-sortable run identifier.
+func NewRunID() string {
+	return fmt.Sprintf("%s-%d-%06d",
+		time.Now().UTC().Format("20060102T150405.000000000Z"),
+		os.Getpid(), runSequence.Add(1))
+}
+
+func updateLatestLog(logRoot, logPath, pkgName, phase string) error {
+	latest := filepath.Join(logRoot, fmt.Sprintf("%s.%s.log", pkgName, phase))
+	if err := os.Remove(latest); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	rel, err := filepath.Rel(logRoot, logPath)
+	if err == nil {
+		if err := os.Symlink(rel, latest); err == nil {
+			return nil
+		}
+	}
+	return os.Link(logPath, latest)
+}
+
+func formatLoggedCommand(command string, passArguments bool, arguments []string) string {
+	if !passArguments || len(arguments) == 0 {
+		return command
+	}
+	var b strings.Builder
+	b.WriteString(command)
+	b.WriteString(" --")
+	for _, arg := range arguments {
+		fmt.Fprintf(&b, " %q", arg)
+	}
+	return b.String()
+}
+
+func diagnoseFailure(excerpt string) string {
+	text := strings.ToLower(excerpt)
+	switch {
+	case strings.Contains(text, "operation not permitted"), strings.Contains(text, "permission denied"), strings.Contains(text, "eperm"), strings.Contains(text, "eacces"):
+		return "The execution environment may be blocking an operation required by this command; retry under an appropriate execution policy."
+	case strings.Contains(text, "network is unreachable"), strings.Contains(text, "could not resolve host"), strings.Contains(text, "temporary failure in name resolution"):
+		return "A network dependency appears unavailable in the current execution environment."
+	default:
+		return ""
+	}
+}
+
+type tailBuffer struct {
+	mu    sync.Mutex
+	buf   []byte
+	limit int
+}
+
+func (b *tailBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf = append(b.buf, p...)
+	if len(b.buf) > b.limit {
+		b.buf = append([]byte(nil), b.buf[len(b.buf)-b.limit:]...)
+	}
+	return len(p), nil
+}
+
+func (b *tailBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return string(bytes.Clone(b.buf))
+}
+
+type outputBudget struct {
+	mu        sync.Mutex
+	remaining int
+	notified  bool
+	notice    string
+}
+
+type budgetWriter struct {
+	budget *outputBudget
+	w      io.Writer
+}
+
+func (w *budgetWriter) Write(p []byte) (int, error) {
+	w.budget.mu.Lock()
+	defer w.budget.mu.Unlock()
+
+	originalLen := len(p)
+	written := 0
+	if w.budget.remaining > 0 {
+		n := len(p)
+		if n > w.budget.remaining {
+			n = w.budget.remaining
+		}
+		if _, err := w.w.Write(p[:n]); err != nil {
+			return 0, err
+		}
+		written = n
+		w.budget.remaining -= n
+	}
+	if written < originalLen && !w.budget.notified {
+		w.budget.notified = true
+		if _, err := fmt.Fprintf(w.w, "\n... %s\n", w.budget.notice); err != nil {
+			return 0, err
+		}
+	}
+	return originalLen, nil
 }
 
 // prefixWriter prepends a prefix to each line written.
@@ -376,6 +569,8 @@ func (pw *prefixWriter) Write(p []byte) (n int, err error) {
 // MetricsEntry is a single build telemetry record.
 type MetricsEntry struct {
 	Timestamp  string `json:"timestamp"`
+	RunID      string `json:"run_id,omitempty"`
+	Stage      string `json:"stage,omitempty"`
 	Phase      string `json:"phase"`
 	Package    string `json:"package"`
 	DurationMs int64  `json:"duration_ms"`
@@ -401,6 +596,8 @@ func RecordMetrics(wsRoot string, results []Result) error {
 	for _, r := range results {
 		metrics.Runs = append(metrics.Runs, MetricsEntry{
 			Timestamp:  time.Now().Format(time.RFC3339),
+			RunID:      r.RunID,
+			Stage:      r.Stage,
 			Phase:      r.Phase,
 			Package:    r.Package,
 			DurationMs: r.Duration.Milliseconds(),

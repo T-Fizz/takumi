@@ -1,29 +1,69 @@
-name: Release
-
+name: Reconcile releases
 on:
   push:
-    tags:
-      - "v*"
-
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        type: string
+        description: 'Retry through this full main SHA'
+        required: true
 permissions:
-  contents: write
-
+  contents: read
+concurrency:
+  group: main-publisher
+  cancel-in-progress: false
 jobs:
-  release:
+  plan:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.tip.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           fetch-depth: 0
-
-      - uses: actions/setup-go@v5
+          persist-credentials: false
+      - id: tip
+        env:
+          RETRY: ${{ inputs.target }}
+        run: |
+          target=${RETRY:-$GITHUB_SHA}
+          [[ "$target" =~ ^[a-f0-9]{40}$ ]]
+          git rev-list --first-parent origin/main | grep -Fx "$target"
+          TARGET="$target" python3 -B scripts/release.py plan
+          echo "sha=$target" >> "$GITHUB_OUTPUT"
+  verify:
+    needs: plan
+    uses: ./.github/workflows/ci.yml
+    with:
+      candidate: ${{ needs.plan.outputs.sha }}
+  publish:
+    needs: [plan, verify]
+    if: github.ref == 'refs/heads/main' && vars.RELEASES_ENABLED == 'true'
+    environment: production-release
+    permissions:
+      contents: write
+      checks: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
         with:
           go-version-file: go.mod
-
-      - uses: goreleaser/goreleaser-action@v6
+          cache: false
+      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a
         with:
-          version: "~> v2"
-          args: release --clean
+          version: v2.15.4
+          install-only: true
+      - name: Resume oldest incomplete release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TARGET: ${{ needs.plan.outputs.sha }}
+        run: python3 -B scripts/release.py publish

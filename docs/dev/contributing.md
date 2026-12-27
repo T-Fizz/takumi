@@ -2,8 +2,9 @@
 
 ## Requirements
 
-- Go 1.26+
-- Node.js 18+ (for integration tests only)
+- Go 1.26.2 or newer
+- Git 2.28+, Node 24.15.0 for integration checks and Python 3.12 for offline fixtures
+- A POSIX shell on macOS or Linux for the demo. See [native test coverage](testing.md).
 
 ## Build
 
@@ -14,14 +15,17 @@ make install        # → $GOPATH/bin/takumi
 
 ## Test
 
-```bash
-make test                  # Unit tests
-make integration-test      # Deterministic integration tests
-make integration-test-llm  # LLM-graded tests (needs ANTHROPIC_API_KEY)
-make test-all              # Everything
-make cover                 # Coverage report
-make clean                 # Remove build artifacts
+Use a checkout without provider credentials. Start with the package you changed.
+
+```sh
+go test -count=1 ./src/cli -run TestAgentByName
+make build
+sh tests/sibling-repos.sh
 ```
+
+For example, when adding an agent, update the registry in src/cli/agent.go and configuration validation. Add a passing init test and a malformed-file test. Run `gofmt -w` on changed Go files. Run `./build/takumi docs generate` from the repository root when CLI help, configuration or package APIs change. Review generated changes and rerun `./build/takumi docs check`. Edit the generator for reference pages and Markdown for guides. Follow the [full local CI loop](testing.md) before requesting review. Include a failing example and the passing result.
+
+Use a squash-ready title like `fix(init): preserve workspace instructions` or `docs: explain cache keys`. Describe breaking changes in a BREAKING CHANGE: footer. See [release policy](releasing.md). Maintainers reproduce the change, review compatibility and test results, and request revisions in the PR. Resolve review threads and rerun checks after changes. Preserve contributor credit when squashing.
 
 ## Project Layout
 
@@ -60,7 +64,7 @@ var myTool = gomcp.NewTool("takumi_mytool",
 )
 ```
 
-2. Write the handler function following the [handler pattern](packages.md#handler-pattern):
+2. Write the handler function following the [handler pattern](architecture.md#cli):
 
 ```go
 func handleMyTool(ctx context.Context, req gomcp.CallToolRequest) (*gomcp.CallToolResult, error) {
@@ -86,7 +90,7 @@ Key rules:
 ## Code Style
 
 - Follow standard Go conventions (`go fmt`, `go vet`)
-- No external test frameworks — use the standard `testing` package
+- Use standard testing and follow existing testify patterns where appropriate
 - Keep commands thin — business logic belongs in `src/` packages, not `src/cli/`
 - Prefer returning errors over `log.Fatal` in library code
 

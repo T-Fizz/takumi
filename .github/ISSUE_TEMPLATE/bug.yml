@@ -1,0 +1,26 @@
+name: Bug report
+description: Report a reproducible CLI problem
+body:
+  - type: markdown
+    attributes:
+      value: Please redact credentials, private names and URLs. Use SECURITY.md for vulnerabilities.
+  - type: input
+    id: platform
+    attributes:
+      label: Takumi version, OS and architecture
+      placeholder: "takumi --version, macOS arm64"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what should have happened?
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Minimal reproduction
+      description: List commands and the smallest relevant manifest. Include a sanitized error and exit status.
+    validations:
+      required: true

@@ -1,0 +1,8 @@
+package:
+  name: shared
+  version: 1.0.0
+phases:
+  build:
+    commands:
+      - cp message ../.takumi/message
+      - echo shared >> ../.takumi/executed

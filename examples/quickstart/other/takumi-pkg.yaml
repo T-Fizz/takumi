@@ -1,0 +1,8 @@
+package:
+  name: other
+  version: 1.0.0
+phases:
+  build:
+    commands:
+      - cp note ../.takumi/note
+      - echo other >> ../.takumi/executed

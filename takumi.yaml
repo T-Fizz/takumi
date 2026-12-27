@@ -8,3 +8,4 @@ workspace:
     - .takumi/
     - node_modules/
     - tests/
+    - examples/

@@ -11,7 +11,7 @@
 
 set -euo pipefail
 
-TAKUMI_BIN="${TAKUMI_BIN:-$(dirname "$0")/../../build/takumi}"
+TAKUMI_BIN="${TAKUMI_BIN:-$(dirname "$0")/../../../build/takumi}"
 FIXTURE_DIR="${FIXTURE_DIR:-$(dirname "$0")/fixtures/sample-ws}"
 
 # Resolve to absolute paths

@@ -25,6 +25,7 @@ var SupportedAgents = []AgentType{
 	{Name: "windsurf", Label: "Windsurf", FilePath: ".windsurfrules"},
 	{Name: "cline", Label: "Cline", FilePath: ".clinerules"},
 	{Name: "kiro", Label: "Kiro", FilePath: "AGENTS.md"},
+	{Name: "codex", Label: "OpenAI Codex", FilePath: "AGENTS.md"},
 	{Name: "none", Label: "Skip (no AI agent)", FilePath: ""},
 }
 
@@ -81,6 +82,9 @@ func setupAgentConfig(wsRoot string, agent *AgentType) error {
 		return nil // "none" selected
 	}
 
+	if agent.Name == "codex" || agent.Name == "kiro" {
+		return configureInstructions(wsRoot, agent.Name, false)
+	}
 	filePath := filepath.Join(wsRoot, agent.FilePath)
 
 	// Ensure parent directory exists
@@ -122,6 +126,7 @@ You are working in a Takumi workspace — an AI-aware, language-agnostic package
 | takumi build [packages...] | Build packages in dependency order (not go build, npm run build, etc.) |
 | takumi test [packages...] | Run tests in dependency order (not pytest, go test, vitest, etc.) |
 | takumi <phase> [packages...] | Run ANY phase as a top-level command: deploy, lint, dev, etc. |
+| takumi pipeline <name> | Run a validated workspace pipeline with explicit gates |
 | takumi affected | List packages affected by changes (scope your work before building) |
 | takumi graph | Dependency DAG with topological levels (not grep for imports) |
 | takumi validate | Check all configs for errors and cycles (run after editing configs) |
@@ -139,6 +144,10 @@ deploy phase, `+"`takumi deploy`"+` just works — no need for `+"`takumi run`"+
 3. `+"`takumi build --affected`"+` — build only what changed
 4. `+"`takumi test --affected`"+` — test only what changed
 5. On failure → read logs in .takumi/logs/ → fix → repeat from 3
+
+If `+"`takumi status`"+` lists a pipeline that matches the requested workflow, use it instead
+of manually sequencing its phases. Never pass `+"`--yes`"+` for a confirmation stage unless
+the user or the CI approval policy explicitly authorized the side effect.
 
 ## When NOT to use raw commands
 
@@ -161,7 +170,7 @@ deploy phase, `+"`takumi deploy`"+` just works — no need for `+"`takumi run`"+
 
 | File | Purpose |
 |------|---------|
-| takumi.yaml | Workspace config |
+| takumi.yaml | Workspace config and reusable pipelines |
 | takumi-pkg.yaml | Package config (one per package directory) |
 | takumi-versions.yaml | Version pinning |
 | .takumi/TAKUMI.md | AI context (this file) |
@@ -174,6 +183,7 @@ deploy phase, `+"`takumi deploy`"+` just works — no need for `+"`takumi run`"+
 - Use `+"`takumi remove <pkg>`"+` to remove packages, not rm -rf
 - Check `+"`takumi status`"+` at the start of every new session
 - After modifying source, check `+"`takumi affected`"+` before building everything
+- Prefer a declared pipeline for release workflows; do not bypass its gates with raw commands
 `, wsName)
 }
 

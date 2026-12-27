@@ -2,6 +2,10 @@
 
 Takumi generates an operator prompt (`.takumi/TAKUMI.md`) that teaches AI agents how to operate your workspace — which commands to use, the recommended workflow, when raw tools are appropriate, and how to handle failures.
 
+## Separate repos, separate instructions
+
+Install the executable once. In each checkout, keep the agent pointer next to your repo's instructions. A global MCP registration makes the tool available in every session. Open the agent in the appropriate checkout and check takumi_status before running commands. Compare two different roots with [the sibling-repo test](../../tests/sibling-repos.sh).
+
 ## Agent Configuration
 
 During `takumi init`, Takumi asks which AI agent you use and creates the appropriate config file:
@@ -13,6 +17,7 @@ During `takumi init`, Takumi asks which AI agent you use and creates the appropr
 | GitHub Copilot | `.github/copilot-instructions.md` | `--agent copilot` |
 | Windsurf | `.windsurfrules` | `--agent windsurf` |
 | Cline | `.clinerules` | `--agent cline` |
+| Codex | `AGENTS.md` | `--agent codex` |
 | Kiro | `AGENTS.md` | `--agent kiro` |
 
 Pass `--agent <name>` to skip the interactive prompt. Use `--agent none` to skip agent setup entirely (`.takumi/TAKUMI.md` is still created).
@@ -30,7 +35,7 @@ If a config file already exists (e.g., you have custom rules in `CLAUDE.md`), Ta
 `.takumi/TAKUMI.md` is a static markdown file generated during `takumi init`. It contains:
 
 - **Command reference** — every Takumi command with a one-line description
-- **Workflow** — numbered steps: status → affected → build → test → fix
+- **Workflow** — numbered steps: status → affected → build → test → fix, with declared pipelines for gated release workflows
 - **When NOT to use raw commands** — guides agents to use `takumi build` instead of `go build`, `takumi lint` instead of `eslint`, etc.
 - **When raw tools ARE appropriate** — REPLs, git operations, user-explicit requests, pre-init state
 - **Config locations** — where to find `takumi.yaml`, `takumi-pkg.yaml`, etc.
@@ -46,7 +51,7 @@ For AI agents that support the Model Context Protocol (MCP), Takumi provides a b
 takumi mcp serve    # Start over stdio
 ```
 
-Available tools: `takumi_status`, `takumi_build`, `takumi_test`, `takumi_affected`, `takumi_validate`, `takumi_graph`. Build and test output goes to `.takumi/logs/` files — tool results return summaries and file paths to keep token usage low.
+Available tools: `takumi_status`, `takumi_build`, `takumi_test`, `takumi_affected`, `takumi_validate`, `takumi_graph`. Build and test output goes to `.takumi/logs/` files — tool results return summaries and file paths to keep token usage low. CLI pipelines are discoverable through status and persist machine-readable run summaries under `.takumi/runs/`.
 
 ### Per-Project Setup
 
@@ -65,13 +70,19 @@ Add `.mcp.json` to your project root:
 
 ### Global Setup
 
-Register Takumi once for all Claude Code sessions:
+For a fresh project use `takumi init --agent codex`. For an initialized workspace run these commands from its root.
 
-```bash
-takumi mcp install
+```sh
+takumi agent setup codex --dry-run
+takumi agent setup codex
+takumi mcp install --agent codex --dry-run
+takumi mcp install --agent codex
+codex mcp get takumi --json
 ```
 
-This writes to `~/.claude/claude_desktop_config.json` so Takumi tools are available everywhere — even in projects that haven't run `takumi init` yet.
+Setup preserves Kiro and other instructions. The managed block asks Codex to read .takumi/TAKUMI.md. Review [Codex instruction discovery](https://developers.openai.com/codex/guides/agents-md/) for override and size rules. Start a fresh session in the workspace and request takumi_status. Verify the workspace name. The server uses the client's working directory. [Codex MCP registration](https://developers.openai.com/codex/mcp/) uses the running executable's absolute path and user-level configuration across projects. Remove it with `codex mcp remove takumi` before changing paths. Review existing registrations before resolving a conflict. No model call is needed for setup.
+
+For Claude Code, `takumi mcp install --agent claude-code` uses user scope. Remove via `claude mcp remove --scope user takumi`. Claude Desktop uses `--agent claude-desktop` on macOS or Windows. The default keeps the historical ~/.claude/claude_desktop_config.json target. Remove only its mcpServers.takumi entry to undo a JSON install. Preview with --dry-run. Review manifests before granting build or test access because commands run with your account permissions.
 
 ## LLM Code Review
 

@@ -158,7 +158,7 @@ func createBareRepo(t *testing.T, parentDir string) string {
 	require.NoError(t, os.Mkdir(tmpRepo, 0755))
 
 	cmds := [][]string{
-		{"git", "init", tmpRepo},
+		{"git", "init", "-b", "main", tmpRepo},
 		{"git", "-C", tmpRepo, "config", "user.email", "test@test.com"},
 		{"git", "-C", tmpRepo, "config", "user.name", "test"},
 	}
@@ -184,7 +184,7 @@ func createBareRepoWithPackage(t *testing.T, parentDir, pkgName string) string {
 	require.NoError(t, os.Mkdir(tmpRepo, 0755))
 
 	cmds := [][]string{
-		{"git", "init", tmpRepo},
+		{"git", "init", "-b", "main", tmpRepo},
 		{"git", "-C", tmpRepo, "config", "user.email", "test@test.com"},
 		{"git", "-C", tmpRepo, "config", "user.name", "test"},
 	}

@@ -5,8 +5,9 @@ Auto-generated from CLI definitions via `cobra/doc`.
 Individual command pages are in [commands/](commands/).
 
 - [`takumi affected`](commands/takumi_affected.md) — List packages affected by recent changes
-- [`takumi benchmark`](commands/takumi_benchmark.md) — Run performance benchmarks comparing agent work with and without Takumi
-- [`takumi benchmark iterate`](commands/takumi_benchmark_iterate.md) — Run iterative setup benchmark and track improvements over time
+- [`takumi agent setup`](commands/takumi_agent_setup.md) — Add Codex instructions to an existing workspace
+- [`takumi benchmark`](commands/takumi_benchmark.md) — Explain the offline benchmark checks and manual pilot
+- [`takumi benchmark iterate`](commands/takumi_benchmark_iterate.md) — Explain the migration from the retired iterative benchmark
 - [`takumi build`](commands/takumi_build.md) — Run build phase for packages
 - [`takumi build clean`](commands/takumi_build_clean.md) — Remove build artifacts
 - [`takumi checkout`](commands/takumi_checkout.md) — Clone a repo and add it to the workspace
@@ -26,6 +27,7 @@ Individual command pages are in [commands/](commands/).
 - [`takumi lint`](commands/takumi_lint.md) — Run lint phase for packages
 - [`takumi mcp install`](commands/takumi_mcp_install.md) — Register Takumi as a global MCP server for AI agents
 - [`takumi mcp serve`](commands/takumi_mcp_serve.md) — Start MCP server over stdio
+- [`takumi pipeline`](commands/takumi_pipeline.md) — Run a reusable pipeline defined in takumi.yaml
 - [`takumi release`](commands/takumi_release.md) — Run release phase for packages
 - [`takumi remove`](commands/takumi_remove.md) — Remove a package from the workspace
 - [`takumi review`](commands/takumi_review.md) — Run a thorough code review of all workspace changes

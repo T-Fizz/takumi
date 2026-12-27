@@ -1,10 +1,6 @@
 version: 2
 project_name: takumi
 
-before:
-  hooks:
-    - go mod tidy
-
 builds:
   - id: takumi
     binary: takumi
@@ -21,17 +17,21 @@ builds:
     ignore:
       - goos: windows
         goarch: arm64
+    flags: [-trimpath]
+    mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
       - -s -w -X github.com/tfitz/takumi/src/cli.version={{.Version}}
 
 archives:
   - id: default
-    builds:
+    ids:
       - takumi
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info:
+      mtime: "{{ .CommitTimestamp }}"
     format_overrides:
       - goos: windows
-        format: zip
+        formats: [zip]
     files:
       - LICENSE
       - README.md
@@ -57,10 +57,11 @@ brews:
     homepage: https://github.com/T-Fizz/takumi
     description: "AI-aware, language-agnostic workspace builder"
     license: AGPL-3.0
+    skip_upload: true
     install: |
       bin.install "takumi"
-      bin.install_symlink bin/"takumi" => "t"
     test: |
+      refute (bin/"t").exist?
       assert_match "takumi", shell_output("#{bin}/takumi --help")
 
 release:

@@ -1,6 +1,6 @@
 # Onboarding an Existing Project
 
-Step-by-step guide for adding Takumi to a project that already has code.
+Install Takumi once on your machine. Repeat steps 1, 2 and 4 at the root of each independent repository. Keep sibling repositories outside a shared .takumi parent for separate caches and instructions. If the repo already has .takumi, review the existing configs and skip initialization.
 
 ## 1. Initialize the Workspace
 
@@ -8,10 +8,10 @@ Step-by-step guide for adding Takumi to a project that already has code.
 
 ```bash
 cd your-project
-takumi init --agent claude
+takumi init --agent none
 ```
 
-This creates `.takumi/`, `takumi.yaml`, and a root `takumi-pkg.yaml` with placeholder commands. Your existing files are untouched.
+This creates `.takumi/`, `takumi.yaml`, and a root `takumi-pkg.yaml` with placeholder commands. Use --agent codex instead for Codex instructions.
 
 ## 2. Configure the Root Package
 
@@ -182,29 +182,6 @@ takumi sync                      # Pull all tracked sources
 
 This clones the repo, scans it for `takumi-pkg.yaml` files, and registers it in `takumi.yaml`.
 
-## 9. (Optional) MCP Server for Claude Code
+## 9. Optional agent tools
 
-If you use Claude Code, you have two options:
-
-**Per-project:** add a `.mcp.json` file to your project root:
-
-```json
-{
-  "mcpServers": {
-    "takumi": {
-      "command": "takumi",
-      "args": ["mcp", "serve"]
-    }
-  }
-}
-```
-
-**Global:** register Takumi once for all projects:
-
-```bash
-takumi mcp install
-```
-
-This writes to `~/.claude/claude_desktop_config.json` so Takumi tools are available everywhere — even in projects that haven't run `takumi init` yet.
-
-Either way, Claude Code can call `takumi_build`, `takumi_test`, `takumi_affected`, and other tools directly. See [Commands Reference](commands.md) for the full tool list.
+[Choose a client and review its registration scope](ai-skills.md). Start in the workspace root and ask for takumi_status before using build tools.
