@@ -55,7 +55,7 @@ The built-in tools are `takumi_status`, `takumi_build`, `takumi_test`, `takumi_a
 
 ### Custom tools and resources
 
-Declare a tool on a phase in `takumi-pkg.yaml`. Only phases with an `mcp` block get their own tool.
+This example defines two custom phases in `takumi-pkg.yaml`. Only phases with an `mcp` block get their own tool.
 
 ```yaml
 phases:
@@ -94,7 +94,7 @@ workspace:
 
 Clients can list resources and read `takumi://workspace/roadmap`. Each read gets the current file. Use workspace-relative paths to regular UTF-8 text files up to 1 MiB. Keep secrets out of exposed files. For clients without resource support, run `takumi mcp resources` to list names and `takumi mcp resources roadmap` to print the document.
 
-Use 1 to 57 ASCII letters, digits, underscores or hyphens for tool suffixes, resource names and profile names. Tool names must be unique across the workspace, including built-ins. Run `takumi validate` after editing manifests and restart the server to reload declarations.
+Use 1 to 57 ASCII letters, digits, underscores or hyphens for tool suffixes, resource names and profile names. Tool names must be unique across the workspace, including built-ins. Run `takumi validate` after editing manifests and restart the server to reload declarations. If a package configuration changes, the server rejects calls to its custom tools until you restart it. Edits to a resource file are visible immediately.
 
 ### Agent profiles
 

@@ -50,7 +50,7 @@ phases:                    # Build phases
     pre: [<command>]
     commands: [<command>]
     post: [<command>]
-  roadmap:
+  roadmap:                 # Example custom phase
     cache: false           # Optional. Defaults to true
     commands: ['echo "docs/ROADMAP.md"']
     mcp:                   # Optional. Expose as takumi_roadmap

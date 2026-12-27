@@ -170,7 +170,7 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 	cfgBuf.WriteString("    pre: [<command>]\n")
 	cfgBuf.WriteString("    commands: [<command>]\n")
 	cfgBuf.WriteString("    post: [<command>]\n")
-	cfgBuf.WriteString(`  roadmap:
+	cfgBuf.WriteString(`  roadmap:                 # Example custom phase
     cache: false           # Optional. Defaults to true
     commands: ['echo "docs/ROADMAP.md"']
     mcp:                   # Optional. Expose as takumi_roadmap

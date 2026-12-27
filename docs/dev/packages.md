@@ -32,7 +32,9 @@ Package cache provides content-addressed build caching for Takumi. Cache keys
 are SHA-256 digests of source files, config, phase name, and dependency cache
 keys. Keys are computed in topological order so that dependency changes cascade
 automatically.
+var TakumiVersion = "dev"
 func ComputeKey(pkgDir, configPath, phase string, depKeys map[string]string, ignore []string, ...) (string, int, error)
+func WorkspaceKey(root, versionFile string) string
 type Entry struct{ ... }
 type Store struct{ ... }
     func NewStore(wsRoot string) *Store
@@ -85,19 +87,21 @@ type WorkspaceSettings struct{ ... }
 
 ## executor
 
-**Files:** executor.go, summary.go
+**Files:** executor.go, plan.go, summary.go
 
 ```
 Package executor runs build phases for packages in dependency order, with
 support for parallel execution within dependency levels.
 const RunSummarySchemaVersion = 1
 func NewRunID() string
-func PhaseCacheKey(ws *workspace.Info, name string, opts RunOptions, prior map[string]string) (string, int)
 func RecordMetrics(wsRoot string, results []Result) error
 func SummaryPath(wsRoot, runID string) string
 func WriteRunSummary(wsRoot string, summary RunSummary) error
+type CacheStatus struct{ ... }
 type MetricsEntry struct{ ... }
 type MetricsFile struct{ ... }
+type PhasePlan struct{ ... }
+    func PlanPhase(ws *workspace.Info, opts RunOptions) (*PhasePlan, error)
 type Result struct{ ... }
     func Run(ws *workspace.Info, opts RunOptions) (results []Result, runErr error)
 type ResultSummary struct{ ... }
@@ -127,7 +131,7 @@ type Level struct{ ... }
 
 ## mcp
 
-**Files:** custom.go, resources.go, server.go, tools.go
+**Files:** custom.go, profiles.go, resources.go, server.go, tools.go
 
 ```
 Package mcp provides a Model Context Protocol server that exposes takumi

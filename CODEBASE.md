@@ -45,14 +45,18 @@ src/graph/                   Dependency DAG (Kahn's algorithm)
   └── graph.go               Graph type, Sort(), Flatten(), TransitiveDependents()
                               │
 src/executor/                Phase execution engine
-  └── executor.go            Run(), cache-aware execution, metrics, prefixWriter
+  ├── executor.go            Phase execution, output and metrics
+  └── plan.go                Dependency ordering and cache decisions
                               │
 src/cache/                   Content-addressed build caching
   └── cache.go               ComputeKey(), Store (Lookup/Write/Clean)
                               │
 src/mcp/                     MCP (Model Context Protocol) server
-  ├── server.go              NewServer() — creates and configures MCPServer
-  └── tools.go               6 tool definitions + handlers
+  ├── server.go              Server startup and workspace validation
+  ├── custom.go              Opt-in phase tools
+  ├── profiles.go            Agent access lists
+  ├── resources.go           Workspace text resources
+  └── tools.go               Six built-in tools and their handlers
                               │
 src/ui/                      Terminal styling (charmbracelet)
   ├── styles.go              Colors, text styles, helper renderers
@@ -133,6 +137,8 @@ type Runtime struct {
 }
 
 type Phase struct {
+    Cache    *bool     `yaml:"cache,omitempty"`
+    MCP      *PhaseMCP `yaml:"mcp,omitempty"`
     Pre      []string `yaml:"pre,omitempty"`
     Commands []string `yaml:"commands"`
     Post     []string `yaml:"post,omitempty"`
@@ -282,6 +288,7 @@ type Result struct {
     Duration time.Duration
     Error    error
     LogFile  string
+    Output   string    // bounded command output when requested
     CacheHit bool
 }
 
@@ -289,7 +296,8 @@ type RunOptions struct {
     Phase    string
     Packages []string  // nil = all
     Parallel bool
-    NoCache  bool
+    NoCache  bool      // skip hashing, lookup and storage
+    CaptureOutput bool // combine stdout and stderr for the caller
     Quiet    bool      // suppress terminal output (log files still written)
 }
 
@@ -311,10 +319,11 @@ type MetricsFile struct {
 | Function | Input | Output | Description |
 |----------|-------|--------|-------------|
 | `Run(ws *workspace.Info, opts RunOptions)` | Workspace, options | `([]Result, error)` | Main entry. Builds graph, sorts into levels, executes each level (serial or parallel per opts.Parallel). Stops on first failure. Returns all results + error if any phase failed. |
-| `runCached(ws, pkgName, opts, store, cacheKeys)` | — | `Result` | Internal. Computes cache key from phase+config+sources+dep-keys. On cache hit returns `CacheHit=true` result. On miss runs phase + writes cache entry on success. |
-| `runParallelCached(ws, packages, opts, store, cacheKeys)` | — | `[]Result` | Internal. Snapshots cacheKeys for safe concurrent reads, spawns goroutine per package, merges keys back after `sync.WaitGroup`. |
-| `runCachedLocal(ws, pkgName, opts, store, localKeys)` | — | `Result` | Internal. Goroutine-safe version of runCached using local key map. |
-| `runPhase(ws *workspace.Info, pkgName, phase string)` | Workspace, package, phase | `Result` | Executes pre→commands→post via `sh -c`. Creates log file at `.takumi/logs/<pkg>.<phase>.log`. Injects runtime env vars (with `{{env_dir}}` substitution). Tees output to log + prefixed stdout/stderr. |
+| `PlanPhase(ws, opts)` | Workspace and options | `(*PhasePlan, error)` | Checks cycles and orders selected packages. |
+| `plan.Lookup(name)` | Package name | `CacheStatus` | Checks the full dependency graph for this package. Shared by dry runs and execution. |
+| `runLevel(ws, packages, opts, plan)` | Packages at one level | `[]Result` | Runs independent packages serially or in parallel. |
+| `runCached(ws, name, opts, plan)` | Package and plan | `Result` | Reuses a hit or runs the phase and caches successful results when enabled. |
+| `runPhase(ws, name, opts)` | Workspace, package and options | `Result` | Runs pre, main and post commands via `sh -c` and logs their output. |
 | `RecordMetrics(wsRoot string, results []Result)` | Workspace root, results | `error` | Appends to `.takumi/metrics.json`. Reads existing file (resets on corrupt JSON), appends new entries, writes back indented JSON. |
 
 ### Internal: `prefixWriter`
@@ -358,22 +367,14 @@ type Store struct {
 | `(s *Store) Lookup(pkg, phase string)` | Package name, phase | `*Entry` (nil on miss) | Reads `<pkg>.<phase>.json` from cache dir. Returns nil on any error or corrupt JSON. |
 | `(s *Store) Write(entry *Entry)` | Cache entry | `error` | Creates cache dir if needed. Writes indented JSON to `<pkg>.<phase>.json`. |
 | `(s *Store) Clean()` | — | `error` | `os.RemoveAll` on cache directory. |
-| `ComputeKey(pkgDir, configPath, phase string, depKeys map[string]string, ignore []string)` | Package dir, config path, phase, dep cache keys, ignore patterns | `(key string, fileCount int, error)` | SHA-256 digest of: `phase:<name>` + `config:<hash>` + sorted `file:<relpath>:<hash>` + sorted `dep:<name>:<key>`. Returns hex-encoded 64-char key. |
-| `hashFile(path string)` | File path | `(string, error)` | Internal. SHA-256 of file contents, hex-encoded. |
-| `hashDirectory(w io.Writer, pkgDir string, ignore []string)` | Writer, dir, ignores | `(int, error)` | Internal. Walks dir, hashes all files (sorted by relative path), writes `file:<rel>:<hash>` lines to writer. Skips `.takumi/`, `.git/`, and ignored dirs. Returns file count. |
+| `WorkspaceKey(root, versionFile)` | Root and version set path | `string` | Hashes the Takumi version, platform, workspace manifest and version pins. |
+| `ComputeKey` | Package path, config, phase, dependency keys, ignored directories and arguments | `(string, int, error)` | Returns the package digest and number of files hashed. |
 
 ### Cache Key Composition
 
-```
-phase:build
-config:<sha256 of takumi-pkg.yaml>
-file:main.go:<sha256>
-file:util.go:<sha256>
-dep:lib-a:<lib-a's cache key>
-dep:lib-b:<lib-b's cache key>
-```
+A stored key combines the workspace and package digests. Package inputs include the working directory, phase, manifest, file paths, contents, permissions, symlink targets, dependency keys and ordered arguments. Takumi skips `.takumi/`, `.git/` and configured ignore directories.
 
-Keys are computed in topological order so dependency changes cascade.
+The plan computes each dependency key once on demand, even if multiple parallel consumers request it. A targeted run hashes unselected dependencies without running them. Missing or unreadable inputs disable reuse for affected packages.
 
 ---
 
@@ -385,9 +386,12 @@ Exposes Takumi workspace operations as Model Context Protocol tools over stdio, 
 
 | Function | Input | Output | Description |
 |----------|-------|--------|-------------|
-| `NewServer()` | — | `*server.MCPServer` | Creates MCP server ("takumi", "1.0.0"), registers all 6 tools, returns configured server. |
+| `NewServer()` | None | `*server.MCPServer` | Returns an empty server on configuration errors. |
+| `NewWorkspaceServer(agent)` | Profile name | `(*server.MCPServer, error)` | Registers permitted tools and resources. |
+| `ValidateConfig(ws)` | Workspace | `error` | Checks tool names, resources and access lists. |
+| `ReadResource(ws, name)` | Workspace and name | `(string, error)` | Reads the current text from a declared file. |
 
-### Tools (6 total)
+### Built-in tools
 
 | Tool | Parameters | Description |
 |------|-----------|-------------|
@@ -402,7 +406,7 @@ Exposes Takumi workspace operations as Model Context Protocol tools over stdio, 
 
 - **File-based output:** Build/test logs are written to `.takumi/logs/`. Tool results return a summary + file path, not inline log content. Reduces token consumption for AI agents.
 - **Serialized execution:** Server uses `WorkerPoolSize(1)` to serialize tool calls. Prevents concurrent builds from interfering.
-- **Quiet mode:** All tool handlers set `executor.RunOptions.Quiet = true`, routing terminal output to `io.Discard` so it doesn't corrupt the stdio JSON-RPC transport.
+- Built-in builds and tests use `Quiet`. Custom tools use `CaptureOutput` to return up to 64 KiB of command output without writing directly to stdout.
 - **Package alias:** Uses `gomcp "github.com/mark3labs/mcp-go/mcp"` to avoid collision with the `package mcp` declaration.
 
 ### Internal Helpers

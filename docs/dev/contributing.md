@@ -47,45 +47,38 @@ docs/dev/                    Developer documentation
 
 ## Adding a CLI Command
 
-1. Create a new file in `src/cli/` (e.g., `mycommand.go`)
-2. Define the Cobra command and register it in an `init()` function
-3. Call `requireWorkspace()` if the command needs workspace context
-4. Add tests alongside (`mycommand_test.go`)
+For a project-specific command such as `takumi roadmap`, [define a phase in `takumi-pkg.yaml`](../user/cache.md#always-run-a-phase). Takumi discovers phase names at startup.
 
-## Adding an MCP Tool
-
-1. Define the tool in `src/mcp/tools.go` using the `gomcp.NewTool()` builder:
+For a built-in command, follow the pattern in `src/cli/mcp.go`.
 
 ```go
-var myTool = gomcp.NewTool("takumi_mytool",
-    gomcp.WithDescription("What this tool does."),
-    gomcp.WithString("param", gomcp.Required(), gomcp.Description("...")),
-    gomcp.WithBoolean("flag", gomcp.Description("...")),
-)
-```
-
-2. Write the handler function following the [handler pattern](architecture.md#cli):
-
-```go
-func handleMyTool(ctx context.Context, req gomcp.CallToolRequest) (*gomcp.CallToolResult, error) {
-    // Load workspace, parse params, do work, return result
+var mcpResourcesCmd = &cobra.Command{
+    Use:   "resources [name]",
+    Short: "List declared workspace resources or print one text file",
+    Args:  cobra.MaximumNArgs(1),
+    RunE:  runMCPResources,
 }
 ```
 
-3. Register it in `registerTools()` at the top of `tools.go`:
+Cobra is Takumi's CLI library. In Go, `cobra.Command{...}` creates a command and `&` returns a pointer to it. The parent command and the code that sets flags use the same object.
+
+1. Register the command in `init()` with `mcpCmd.AddCommand(mcpResourcesCmd)` or the appropriate parent.
+2. Put the work in the function named by `RunE`. Call `requireWorkspace()` if the command needs a workspace.
+3. Add tests alongside the command and regenerate the [command docs](documentation.md).
+
+## Adding an MCP Tool
+
+For a project-specific tool, [add an `mcp` block to its phase](../user/ai-skills.md#custom-tools-and-resources).
+
+For a built-in tool, define it with `gomcp.NewTool` in `src/mcp/tools.go`. Add the tool and its handler to the slice returned by `builtinTools()`. For example, the status tool uses this entry.
 
 ```go
-s.AddTool(myTool, handleMyTool)
+{Tool: statusTool, Handler: handleStatus},
 ```
 
-4. Add tests in `src/mcp/tools_test.go` — cover success, error, and edge cases
-5. Update `CODEBASE.md` and `docs/user/commands.md` with the new tool
+The server checks for naming conflicts and applies the selected agent profile before registration. Keep stdout free for JSON-RPC. Use `executor.RunOptions.Quiet` for summaries or `CaptureOutput` for bounded command output. Report command failures with `gomcp.NewToolResultError`.
 
-Key rules:
-- Use `gomcp.NewToolResultError()` for failures the agent should see, not Go `error`
-- Set `executor.RunOptions.Quiet = true` on any executor calls
-- Return file paths for large output, not inline content
-- Use the `gomcp` alias for `github.com/mark3labs/mcp-go/mcp` (avoids collision with `package mcp`)
+Test discovery, successful calls, failures and denied access in `src/mcp/`. Update `CODEBASE.md` and the [MCP guide](../user/ai-skills.md).
 
 ## Code Style
 
