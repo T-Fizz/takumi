@@ -1,6 +1,6 @@
 ## takumi benchmark iterate
 
-Explain the migration from the retired iterative benchmark
+Show the replacement for the old benchmark runner
 
 ```
 takumi benchmark iterate [flags]
@@ -14,4 +14,4 @@ takumi benchmark iterate [flags]
 
 ### SEE ALSO
 
-* [takumi benchmark](takumi_benchmark.md)	 - Explain the offline benchmark checks and manual pilot
+* [takumi benchmark](takumi_benchmark.md)	 - Show how to run the offline benchmark checks

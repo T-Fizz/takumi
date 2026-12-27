@@ -1,5 +1,4 @@
 #!/bin/bash
-# new-project.sh — Benchmark: Create a new project following getting-started.md
 #
 # Follows docs/user/getting-started.md step by step to create a project from
 # scratch, then builds and tests it.
@@ -36,7 +35,7 @@ trap cleanup EXIT
 echo "=== SCENARIO: New Project (getting-started.md) ==="
 echo "Working directory: $WORKDIR"
 
-# ─── Step 1: Initialize workspace ─────────────────────────────────────────────
+# Step 1: Initialize workspace
 # Doc: "takumi init --root my-project" creates a directory with .takumi/, takumi.yaml, takumi-pkg.yaml
 step 1 "Initialize workspace with takumi init --root (doc: creates project directory with configs)"
 cd "$WORKDIR"
@@ -47,7 +46,7 @@ else
     fail "init failed"
 fi
 
-# ─── Step 2: Verify created files ─────────────────────────────────────────────
+# Step 2: Verify created files
 # Doc: "This creates .takumi/, takumi.yaml, takumi-pkg.yaml"
 step 2 "Verify workspace files exist (doc: .takumi/, takumi.yaml, takumi-pkg.yaml)"
 cd "$WORKDIR/my-project"
@@ -73,8 +72,7 @@ else
     fail "missing:$MISSING"
 fi
 
-# ─── Step 3: Set up Go module ─────────────────────────────────────────────────
-# Doc says to replace placeholder commands with real ones — we need source code first
+# Step 3: Set up Go module
 step 3 "Create Go source files (prerequisite for real build commands)"
 echo "$ go mod init my-project"
 if go mod init my-project 2>&1; then
@@ -94,7 +92,7 @@ GOEOF
 echo "Created main.go"
 pass
 
-# ─── Step 4: Edit package config ──────────────────────────────────────────────
+# Step 4: Edit package config
 # Doc: "Open takumi-pkg.yaml and replace the placeholder commands"
 step 4 "Edit takumi-pkg.yaml with real build/test commands (doc: replace placeholders)"
 cat > takumi-pkg.yaml << 'YAMLEOF'
@@ -113,7 +111,7 @@ echo "Updated takumi-pkg.yaml with go build and go vet commands"
 cat takumi-pkg.yaml
 pass
 
-# ─── Step 5: Configure workspace ignore ───────────────────────────────────────
+# Step 5: Configure workspace ignore
 # Doc (config reference): "build outputs should go to an ignored directory"
 step 5 "Add build/ to workspace ignore list (doc: output binaries to ignored directory)"
 cat > takumi.yaml << 'YAMLEOF'
@@ -130,8 +128,7 @@ YAMLEOF
 echo "Updated takumi.yaml with build/ in ignore list"
 pass
 
-# ─── Step 6: Validate ─────────────────────────────────────────────────────────
-# Doc: "takumi validate — Check all configs for errors"
+# Step 6: Validate
 step 6 "Validate configuration (doc: takumi validate checks all configs)"
 echo "$ takumi validate"
 if "$TAKUMI_BIN" validate 2>&1; then
@@ -140,8 +137,7 @@ else
     fail "validate failed"
 fi
 
-# ─── Step 7: Graph ────────────────────────────────────────────────────────────
-# Doc: "takumi graph — Print the dependency graph"
+# Step 7: Graph
 step 7 "Show dependency graph (doc: takumi graph prints dependency order)"
 echo "$ takumi graph"
 if "$TAKUMI_BIN" graph 2>&1; then
@@ -150,8 +146,7 @@ else
     fail "graph failed"
 fi
 
-# ─── Step 8: Dry run ──────────────────────────────────────────────────────────
-# Doc: "takumi build --dry-run — Show execution plan without running"
+# Step 8: Dry run
 step 8 "Preview build plan (doc: takumi build --dry-run shows what would run)"
 echo "$ takumi build --dry-run"
 if "$TAKUMI_BIN" build --dry-run 2>&1; then
@@ -160,8 +155,7 @@ else
     fail "dry-run failed"
 fi
 
-# ─── Step 9: Build ────────────────────────────────────────────────────────────
-# Doc: "takumi build — Build in dependency order"
+# Step 9: Build
 step 9 "Build the project (doc: takumi build runs commands in dependency order)"
 echo "$ takumi build"
 if "$TAKUMI_BIN" build 2>&1; then
@@ -170,7 +164,7 @@ else
     fail "build failed"
 fi
 
-# ─── Step 10: Verify build output ─────────────────────────────────────────────
+# Step 10: Verify build output
 step 10 "Verify build produced a binary"
 if [[ -f ./build/my-project ]]; then
     echo "Found: ./build/my-project"
@@ -182,8 +176,7 @@ else
     fail "no binary"
 fi
 
-# ─── Step 11: Test ────────────────────────────────────────────────────────────
-# Doc: "takumi test — Run tests"
+# Step 11: Test
 step 11 "Run tests (doc: takumi test runs test phase)"
 echo "$ takumi test"
 if "$TAKUMI_BIN" test 2>&1; then
@@ -192,8 +185,7 @@ else
     fail "test failed"
 fi
 
-# ─── Step 12: Status ──────────────────────────────────────────────────────────
-# Doc: "takumi status — See workspace dashboard"
+# Step 12: Status
 step 12 "Show workspace status (doc: takumi status shows health dashboard)"
 echo "$ takumi status"
 if "$TAKUMI_BIN" status 2>&1; then
@@ -202,7 +194,7 @@ else
     fail "status failed"
 fi
 
-# ─── Step 13: Rebuild (cache test) ────────────────────────────────────────────
+# Step 13: Rebuild (cache test)
 # Doc: "Subsequent builds skip unchanged packages automatically via caching"
 step 13 "Rebuild to verify caching (doc: unchanged packages skipped via caching)"
 echo "$ takumi build"
@@ -220,7 +212,7 @@ else
     fail "rebuild failed"
 fi
 
-# ─── Summary ──────────────────────────────────────────────────────────────────
+# Summary
 echo ""
 echo "=== SUMMARY ==="
 echo "Scenario: New Project (getting-started.md)"

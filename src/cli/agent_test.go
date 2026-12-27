@@ -45,21 +45,6 @@ func TestAgentNames(t *testing.T) {
 	}
 }
 
-func TestPromptAgentSelection_MockedForTests(t *testing.T) {
-	// The real promptAgentSelection uses huh (interactive TUI).
-	// We verify the mock mechanism works — same pattern used by all init tests.
-	original := promptAgentSelection
-	promptAgentSelection = func() (*AgentType, error) {
-		return AgentByName("cursor"), nil
-	}
-	t.Cleanup(func() { promptAgentSelection = original })
-
-	agent, err := promptAgentSelection()
-	require.NoError(t, err)
-	assert.Equal(t, "cursor", agent.Name)
-	assert.Equal(t, "Cursor", agent.Label)
-}
-
 func TestSetupAgentConfig_CreatesNewFile(t *testing.T) {
 	dir := t.TempDir()
 	agent := AgentByName("claude")

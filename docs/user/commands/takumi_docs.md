@@ -1,6 +1,6 @@
 ## takumi docs
 
-Auto-generated documentation
+Generate and check project documentation
 
 ### Options
 
@@ -10,7 +10,7 @@ Auto-generated documentation
 
 ### SEE ALSO
 
-* [takumi](takumi.md)	 - Takumi (匠) — AI-aware, language-agnostic package builder
-* [takumi docs check](takumi_docs_check.md)	 - Validate that generated docs are up-to-date with source code
+* [takumi](takumi.md)	 - Run project commands in dependency order
+* [takumi docs check](takumi_docs_check.md)	 - Check generated documentation for changes
 * [takumi docs generate](takumi_docs_generate.md)	 - Regenerate docs from code and config
 * [takumi docs hook](takumi_docs_hook.md)	 - Manage git pre-commit hook for doc generation

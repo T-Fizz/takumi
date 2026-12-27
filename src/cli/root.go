@@ -4,8 +4,10 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
+	"github.com/tfitz/takumi/src/cache"
 	"github.com/tfitz/takumi/src/ui"
 	"github.com/tfitz/takumi/src/workspace"
 )
@@ -16,11 +18,10 @@ var version = "dev"
 var rootCmd = &cobra.Command{
 	Use:     "takumi",
 	Version: version,
-	Short:   "Takumi (匠) — AI-aware, language-agnostic package builder",
-	Long: `Takumi is an AI-aware, language-agnostic workspace manager that works with any
-project structure — monorepo or multi-repo. It runs user-defined shell commands,
-manages optional per-package runtime environments, builds a dependency DAG for
-parallel execution, and exposes workspace operations via MCP for AI agents.`,
+	Short:   "Run project commands in dependency order",
+	Long: `Takumi runs the shell commands in each package's takumi-pkg.yaml.
+Use it for a single project or a workspace with several packages.
+Run takumi init to get started or takumi status to inspect a workspace.`,
 }
 
 // osExit is the exit function used by Execute and requireWorkspace.
@@ -29,6 +30,8 @@ var osExit = os.Exit
 
 // Execute runs the root command.
 func Execute() {
+	cache.TakumiVersion = version
+
 	// Register dynamic phase commands (deploy, lint, etc.) before cobra
 	// parses args, so they show up in help and tab-completion.
 	registerPhaseCommands()
@@ -36,6 +39,16 @@ func Execute() {
 	if err := rootCmd.Execute(); err != nil {
 		osExit(1)
 	}
+}
+
+// displayPath keeps the absolute path when a relative path cannot be formed,
+// for example when the paths are on different Windows drives.
+func displayPath(root, path string) string {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return path
+	}
+	return rel
 }
 
 // loadWorkspace detects and loads the workspace from cwd. Returns an error

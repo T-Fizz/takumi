@@ -1,5 +1,4 @@
 #!/bin/bash
-# run-scenario.sh — promptfoo exec provider wrapper for benchmark scenarios
 #
 # Usage: run-scenario.sh <scenario-name>
 # Environment: TAKUMI_BIN must point to the compiled binary.

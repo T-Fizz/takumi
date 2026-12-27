@@ -1,7 +1,7 @@
 # Package Map
 
-Auto-generated from workspace scan.
+Packages found in this workspace.
 
 | Package | Version | Dependencies | Phases | Runtime |
 |---------|---------|-------------|--------|---------|
-| takumi | 0.1.2 | — | build, lint, release, test | no |
+| takumi | 0.1.2 | none | build, lint, release, test | no |

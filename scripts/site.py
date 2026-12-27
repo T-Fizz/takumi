@@ -1,4 +1,4 @@
-"""Generate a local launch page and a manifest-owned, flat GitHub Wiki."""
+"""Render the landing page and GitHub Wiki from repository Markdown."""
 import argparse
 from hashlib import sha256
 from html import escape
@@ -12,11 +12,42 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = "https://github.com/T-Fizz/takumi"
 MANIFEST = ".takumi-wiki.json"
 LINK = re.compile(r"\]\(([^)\s]+)\)")
-MENU = {"getting-started":"Getting started", "onboarding-existing-project":"Existing repos",
-        "ai-skills":"Codex and MCP","configuration":"Manifests","cache":"Cache and invalidation",
-        "commands/takumi_affected":"Affected packages","commands":"Command reference",
-        "troubleshooting":"Troubleshooting","benchmarks":"Benchmark status",
-        "architecture":"Architecture","contributing":"Contributing","releasing":"Releasing"}
+GUIDES = {
+    "Get started": {
+        "Install Takumi": "docs/user/getting-started.md",
+        "Existing repositories": "docs/user/onboarding-existing-project.md",
+        "Three-package demo": "examples/quickstart/README.md",
+    },
+    "Use Takumi": {
+        "Command reference": "docs/user/commands.md",
+        "Configuration": "docs/user/configuration.md",
+        "YAML examples": "docs/user/config-reference.md",
+        "Workspace packages": "docs/user/packages.md",
+        "Affected packages": "docs/user/commands/takumi_affected.md",
+        "Caching": "docs/user/cache.md",
+        "Agent setup and MCP": "docs/user/ai-skills.md",
+        "Troubleshooting": "docs/user/troubleshooting.md",
+    },
+    "Development": {
+        "Contributing": "docs/dev/contributing.md",
+        "Architecture": "docs/dev/architecture.md",
+        "Diagrams": "docs/dev/architecture-diagram.md",
+        "Go packages": "docs/dev/packages.md",
+        "Testing": "docs/dev/testing.md",
+        "Test cases": "docs/dev/test-improvements.md",
+        "Benchmarks": "docs/dev/benchmarks.md",
+        "Documentation": "docs/dev/documentation.md",
+        "Releases": "docs/dev/releasing.md",
+    },
+}
+
+
+def navigation(pages):
+    sections = []
+    for heading, guides in GUIDES.items():
+        links = [f"- [{label}]({pages[Path(path)]})" for label, path in guides.items()]
+        sections.append(f"## {heading}\n\n" + "\n".join(links))
+    return "\n\n".join(sections) + "\n"
 
 
 def title(path):
@@ -59,10 +90,7 @@ def generate(root=ROOT):
                 link=f"{REPO}/{kind}/main/{target}"
             return "]("+link+("#"+url.fragment if url.fragment else "")+")"
         result[pages[path]+".md"]="[All guides](Home)\n\n"+LINK.sub(rewrite,body)
-    nav=[]
-    for slug,label in MENU.items():
-        path,=[p for p in pages if str(p).endswith("/"+slug+".md")]
-        nav.append(f"- [{label}]({pages[path]})")
+    # Keep older wiki links working after moving guides into subdirectories.
     for alias,slug in [("Ai-Skills","docs/user/ai-skills.md"),("AI-Agent-Setup","docs/user/ai-skills.md"),
                        ("Benchmarks","docs/dev/benchmarks.md"),("Getting-Started","docs/user/getting-started.md")]:
         result[alias+".md"]=result[pages[Path(slug)]+".md"]
@@ -70,11 +98,10 @@ def generate(root=ROOT):
         if original.parent in (Path("docs/user"),Path("docs/dev")) and original.stem!="packages":
             result[title(Path(original.name))+".md"]=result[pages[original]+".md"]
     result["Packages.md"]="[Workspace packages](Docs-User-Packages) · [Go packages](Docs-Dev-Packages)\n"
-    result["Contributing.md"]=result[pages[Path("docs/dev/contributing.md")]+".md"]
-    result["_Sidebar.md"]="[Takumi](Home)\n\n"+"\n".join(nav)+"\n"
-    result["Home.md"]="# Takumi\n\n"+content[Path("README.md")].splitlines()[2]+"\n\n"+"\n".join(nav)+"\n"
-    result["Home.md"]+="\n[Three-package demo](Examples-Quickstart-Readme)\n"
-    result["Home.md"]+="\n## All topics\n\n"+"".join(f"- [{p}]({name})\n" for p,name in pages.items())
+    menu = navigation(pages)
+    result["_Sidebar.md"] = "[Takumi](Home)\n\n" + menu
+    intro = content[Path("README.md")].splitlines()[2]
+    result["Home.md"] = f"# [Takumi](Readme)\n\n{intro}\n\n{menu}"
     for name,body in result.items():
         for link in LINK.findall(body):
             if not urlsplit(link).scheme and link.partition("#")[0]+".md" not in result:

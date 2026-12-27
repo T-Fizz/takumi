@@ -24,7 +24,10 @@ func init() {
 		if err != nil {
 			return err
 		}
-		dry, _ := cmd.Flags().GetBool("dry-run")
+		dry, err := cmd.Flags().GetBool("dry-run")
+		if err != nil {
+			return fmt.Errorf("reading --dry-run: %w", err)
+		}
 		return configureInstructions(ws.Root, "codex", dry)
 	}}
 	setup.Flags().Bool("dry-run", false, "List proposed changes only")

@@ -4,9 +4,8 @@ Start MCP server over stdio
 
 ### Synopsis
 
-Start a Model Context Protocol server that exposes takumi workspace
-tools over stdio. Configure in your AI agent's MCP settings to give
-the agent direct access to build, test, and other operations.
+Serve workspace tools and resources over stdio.
+If takumi.yaml defines agent profiles, select one with --agent <profile>.
 
 ```
 takumi mcp serve [flags]
@@ -15,7 +14,8 @@ takumi mcp serve [flags]
 ### Options
 
 ```
-  -h, --help   help for serve
+      --agent string   Workspace MCP access profile
+  -h, --help           help for serve
 ```
 
 ### SEE ALSO

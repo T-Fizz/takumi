@@ -1,17 +1,15 @@
 # Architecture
 
-See also: [Architecture Diagrams](architecture-diagram.md) — visual system overview, execution pipeline, cache strategy, and agent integration sequence.
+Takumi runs shell commands from YAML manifests. The CLI and the [MCP server](../user/ai-skills.md) use the same workspace loader, dependency graph and executor.
 
-## Overview
-
-Takumi is a CLI tool written in Go. It uses Cobra for command routing, YAML for configuration, and a content-addressed cache for incremental builds. The binary is self-contained with no external dependencies.
+See the [diagrams](architecture-diagram.md) for the execution flow and the [Go package reference](packages.md) for exported types and functions.
 
 ## Directory Layout
 
 ```
 cmd/
   takumi/
-    main.go                    # Entry point — calls cli.Execute()
+    main.go                    # Calls cli.Execute()
 
 src/
   agent/                      # Multi-turn LLM agent loop (Anthropic, OpenAI)
@@ -25,131 +23,34 @@ src/
   workspace/                  # Workspace detection, package discovery, git utilities
 ```
 
-## Package Responsibilities
+## From a command to a build
 
-### `config`
+1. `cli.Execute` registers workspace phases before Cobra parses the arguments. Built-in commands and aliases keep their names. Use `takumi run <phase>` if a name conflicts.
+2. `workspace.Load` finds the nearest `.takumi/` directory, reads `takumi.yaml` and discovers package manifests. The `config` package parses and validates YAML.
+3. `takumi build --affected` compares tracked files with `HEAD` and selects changed packages and their dependents. An explicit package list limits execution to the selected packages.
+4. `executor.PlanPhase` sorts the dependency graph into levels and rejects cycles. A dry run uses this same plan to show cache decisions and commands.
+5. `executor.Run` works through one level at a time. When `settings.parallel` is enabled, independent packages in a level run concurrently. A failure stops later levels. Other work in the current level can still finish.
 
-Parses and validates the three YAML config files:
+## Cache decisions
 
-- `WorkspaceConfig` — `takumi.yaml` (workspace name, ignore list, sources, settings, AI config)
-- `PackageConfig` — `takumi-pkg.yaml` (package name, version, dependencies, runtime, phases, AI metadata)
-- `VersionSetConfig` — `takumi-versions.yaml` (version pinning with strategy)
+The executor computes a package key only when needed. Each dependency contributes its own key, even if it was left out of the package selection or has no command for this phase. Parallel callers share one computation per package for the run.
 
-Validation is centralized here. `takumi validate` calls the config validators, which return typed errors and warnings.
+The workspace key covers Takumi’s version, operating system, architecture, `takumi.yaml` and the version set. The package key covers the phase, arguments, manifest, source files and dependency keys. A matching entry in `.takumi/cache/` skips execution. Only successful commands can write a new entry.
 
-### `workspace`
+Missing inputs and uncached dependencies prevent reuse. See [cache behavior](../user/cache.md) for `cache: false` and `--no-cache`.
 
-Detects the workspace root by walking up the filesystem looking for a `.takumi/` marker directory. Once found, recursively scans for `takumi-pkg.yaml` files (respecting the ignore list) and returns a `workspace.Info` struct containing all discovered packages.
+## Commands and logs
 
-Key constants: `MarkerDir = ".takumi"`, `ConfigFile = "takumi.yaml"`, `PackageFile = "takumi-pkg.yaml"`.
+Each package runs `pre`, `commands` and `post` in order. Each command starts a separate `sh -c` process in the package directory. A failed command skips the remaining steps for that package. Arguments after `--` go to the main commands only.
 
-### `graph`
+Full logs live under `.takumi/logs/<run-id>/`. The executor also updates the latest log for each package and phase. Run summaries go to `.takumi/runs/<run-id>/summary.json`.
 
-Builds a directed acyclic graph from package dependency declarations. Uses Kahn's algorithm for topological sort, which naturally produces parallel levels — groups of packages with no interdependencies that can build concurrently.
+## Pipelines
 
-Cycle detection is a side effect of Kahn's algorithm: if the sorted output has fewer nodes than the input, a cycle exists.
+A [pipeline](../user/commands/takumi_pipeline.md) orders stages with `needs`. Each stage runs a package phase. Stages share a run ID and keep separate log directories. A stage can require confirmation or disable caching.
 
-### `cache`
+## MCP requests
 
-Content-addressed caching using SHA-256. A cache key is computed from:
+`takumi mcp serve` reads the workspace and registers built-in tools, explicitly exposed phases and declared resources. If the workspace defines profiles, `--agent` selects the allowed tools and resources at startup.
 
-1. Phase name
-2. Package config file hash
-3. All source file hashes (recursive, respects ignore list)
-4. Dependency cache keys (sorted, cascading)
-5. Opaque invocation arguments (ordered and length-prefixed)
-
-Cache entries are stored as JSON in `.takumi/cache/{pkg}.{phase}.json`. A cache hit means the computed key matches the stored key — the phase is skipped entirely.
-
-### `executor`
-
-Runs phase commands in the correct order. For each phase: `pre` → `commands` → `post`. Commands execute via `sh -c` in the package's working directory with merged environment variables (OS env + runtime env).
-
-Parallel execution works level by level: all packages within a level are dispatched as goroutines, synchronized with `sync.WaitGroup`. Execution stops immediately on first error.
-
-Complete output is written to immutable `.takumi/logs/{run-id}/{pkg}.{phase}.log`
-files while `.takumi/logs/{pkg}.{phase}.log` remains a latest-run pointer.
-Terminal streaming is bounded by default and retains `[package-name]` prefixes.
-Build metrics are appended to `.takumi/metrics.json`, and every invocation gets
-a versioned machine-readable `.takumi/runs/{run-id}/summary.json` record.
-
-Workspace pipelines are DAGs of existing package phases. Stage `needs` edges
-control ordering; a failed stage prevents dependent work. Confirmation and cache
-policy are explicit stage metadata, not inferred from names such as `deploy` or
-`submit`. Pipeline stages share one run ID and write logs beneath a stage-named
-subdirectory.
-
-### `mcp`
-
-Model Context Protocol server that exposes Takumi operations as tools for AI agents. Uses [mcp-go](https://github.com/mark3labs/mcp-go) SDK with stdio transport. The server registers 6 tools (status, build, test, affected, validate, graph) and serializes execution with `WorkerPoolSize(1)`.
-
-Build/test output goes to log files — tool results return summaries and file paths to reduce token consumption. All handlers set `executor.Quiet = true` to prevent terminal output from corrupting the stdio JSON-RPC transport.
-
-### `cli`
-
-One file per command group (e.g., `build.go`, `review.go`, `env.go`, `init.go`). Each file registers its commands in an `init()` function. Commands that need workspace context call `requireWorkspace()`, which detects and loads the workspace or exits with an error.
-
-### `ui`
-
-Terminal styling using Charmbracelet Lipgloss. Defines color constants and helper functions for consistent output formatting across commands.
-
-## Data Flow: Build Command
-
-```
-takumi build --affected
-    │
-    ├─ workspace.Detect()          Find .takumi/ marker
-    ├─ workspace.Load()            Parse configs, discover packages
-    ├─ graph.Build()               Construct dependency DAG
-    ├─ graph.Sort()                Topological sort → []Level
-    ├─ affected.Compute()          Filter to changed packages + dependents
-    │
-    └─ for each Level:
-        ├─ for each Package (parallel):
-        │   ├─ cache.ComputeKey()  SHA-256 of sources + config + dep keys
-        │   ├─ cache.Lookup()      Check .takumi/cache/
-        │   │   ├─ HIT → skip
-        │   │   └─ MISS → continue
-        │   ├─ executor.Run()      pre → commands → post
-        │   │   ├─ sh -c <cmd>     In package dir, with merged env
-        │   │   └─ tee → log + terminal
-        │   ├─ cache.Store()       Write entry on success
-        │   └─ metrics.Record()    Append to metrics.json
-        └─ WaitGroup.Wait()        Block until level completes
-```
-
-## Data Flow: MCP Tool Call
-
-```
-Agent calls takumi_build(affected=true)
-    │
-    ├─ MCP server receives JSON-RPC request over stdio
-    ├─ handleBuild() dispatched (WorkerPoolSize=1 serializes)
-    │
-    ├─ os.Getwd() → workspace.Load()
-    ├─ graph.Build() → graph.Sort()
-    ├─ gitChangedFiles() → mapFilesToPackages() → filter packages
-    │
-    ├─ executor.Run() with Quiet=true
-    │   ├─ Terminal output → io.Discard (protect stdio transport)
-    │   ├─ Log files → .takumi/logs/<pkg>.<phase>.log (still written)
-    │   └─ Results collected
-    │
-    ├─ Format summary: "Build completed: 2 passed, 1 cached"
-    ├─ Append per-package results + log file paths
-    │
-    └─ Return gomcp.NewToolResultText(summary)
-        → serialized as JSON-RPC response over stdio
-```
-
-## Key Design Decisions
-
-**No daemon, optional server.** Takumi is a stateless CLI. All state lives in the filesystem (`.takumi/` directory). The MCP server (`takumi mcp serve`) runs only when invoked by an AI agent and communicates over stdio — no background processes or ports.
-
-**Shell commands, not plugins.** Phases are plain shell commands. Takumi doesn't need language-specific plugins — if it runs in your shell, it runs in Takumi.
-
-**Fail fast.** Any non-zero exit code stops execution immediately. No partial builds, no "continue on error" mode.
-
-**Cache cascading.** Dependency cache keys are included in the hash computation. If a dependency changes, all downstream packages automatically invalidate. No manual cache busting needed.
-
-**Inline operator prompt.** The AI operator prompt is a string constant in `agent.go`, written to `.takumi/TAKUMI.md` during init. No external templates or YAML loaders.
+Standard output carries JSON-RPC messages. Build and test handlers run the executor quietly and return summaries with log paths. Custom tools capture up to 64 KiB of command output. Resource reads open the current file under the workspace root.

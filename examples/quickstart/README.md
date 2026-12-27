@@ -8,7 +8,7 @@ takumi validate
 takumi graph
 3 packages in 2 levels
 takumi build --dry-run
-takumi build --no-cache
+takumi build
 Cold build: shared before app, other independent
 takumi build
 3 cached
