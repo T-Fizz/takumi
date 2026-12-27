@@ -16,6 +16,7 @@ type WorkspaceConfig struct {
 
 // Workspace defines workspace-level settings and metadata.
 type Workspace struct {
+	MCP        WorkspaceMCP        `yaml:"mcp,omitempty"`
 	Name       string              `yaml:"name"`
 	Ignore     []string            `yaml:"ignore,omitempty"`
 	Sources    map[string]Source   `yaml:"sources,omitempty"`
@@ -23,6 +24,22 @@ type Workspace struct {
 	VersionSet VersionSetRef       `yaml:"version-set,omitempty"`
 	Settings   WorkspaceSettings   `yaml:"settings"`
 	AI         WorkspaceAIRef      `yaml:"ai,omitempty"`
+}
+
+type WorkspaceMCP struct {
+	Resources map[string]MCPResource `yaml:"resources,omitempty"`
+	Agents    map[string]MCPAgent    `yaml:"agents,omitempty"`
+}
+
+// MCPAgent allows only the listed MCP tool names and resource keys.
+type MCPAgent struct {
+	Tools     []string `yaml:"tools,omitempty"`
+	Resources []string `yaml:"resources,omitempty"`
+}
+
+type MCPResource struct {
+	Path        string `yaml:"path"`
+	Description string `yaml:"description"`
 }
 
 // Pipeline defines a reusable DAG of package phase invocations.

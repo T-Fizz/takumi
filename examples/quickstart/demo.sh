@@ -18,7 +18,7 @@ mv "$demo/quickstart/.takumi" .takumi
 takumi validate
 takumi graph
 takumi build --dry-run
-takumi build --no-cache
+takumi build
 test "$(cat .takumi/greeting)" = "$(cat shared/message app/suffix)"
 test "$(sort .takumi/executed)" = "$(printf 'app\nother\nshared')"
 test "$(grep -v '^other$' .takumi/executed)" = "$(printf 'shared\napp')"

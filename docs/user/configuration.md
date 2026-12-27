@@ -74,6 +74,7 @@ phases:                         # Named build phases. Any name works.
     commands:
       - golangci-lint run
   deploy:
+    cache: false
     pre:
       - docker build -t api .
     commands:
@@ -98,6 +99,8 @@ ai:                             # Optional. AI context for this package.
 `{{env_dir}}` is replaced with `.takumi/envs/<package-name>/` in both `runtime.setup` commands and `runtime.env` values.
 
 ### Phase Execution Order
+
+Phases cache successful runs by default. Set `cache: false` for commands that need to print fresh output or run every time, including deployment and live E2E checks. See [phase caching](cache.md) and [MCP tools and resources](ai-skills.md#custom-tools-and-resources).
 
 For each phase, commands run in order: `pre` → `commands` → `post`. If any command exits non-zero, execution stops immediately.
 

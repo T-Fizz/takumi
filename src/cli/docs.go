@@ -142,6 +142,16 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 	cfgBuf.WriteString("  ai:\n")
 	cfgBuf.WriteString("    agent: <string>        # AI agent (claude, cursor, copilot, windsurf, cline, kiro, codex)\n")
 	cfgBuf.WriteString("    instructions: <string> # Path to takumi-ai.yaml\n")
+	cfgBuf.WriteString(`  mcp:                     # Optional
+    resources:
+      roadmap:
+        path: docs/ROADMAP.md
+        description: Current priorities
+    agents:                # Optional. Select with mcp serve --agent reader
+      reader:
+        tools: [takumi_status, takumi_roadmap]
+        resources: [roadmap]
+`)
 	cfgBuf.WriteString("```\n\n")
 
 	cfgBuf.WriteString("## takumi-pkg.yaml (Package Config)\n\n")
@@ -160,6 +170,14 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 	cfgBuf.WriteString("    pre: [<command>]\n")
 	cfgBuf.WriteString("    commands: [<command>]\n")
 	cfgBuf.WriteString("    post: [<command>]\n")
+	cfgBuf.WriteString(`  roadmap:
+    cache: false           # Optional. Defaults to true
+    commands: ['echo "docs/ROADMAP.md"']
+    mcp:                   # Optional. Expose as takumi_roadmap
+      name: roadmap
+      description: Print the roadmap path
+      read_only: true      # Client hint
+`)
 	cfgBuf.WriteString("```\n\n")
 
 	cfgPath := filepath.Join(userDir, "config-reference.md")

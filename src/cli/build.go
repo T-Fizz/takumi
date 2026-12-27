@@ -257,28 +257,14 @@ func printDryRun(ws *workspace.Info, packages []string, phase string, noCache bo
 			pkg := ws.Packages[name]
 			totalPkgs++
 
-			// Compute cache key for this package
-			depKeys := make(map[string]string)
-			for _, dep := range pkg.Config.Dependencies {
-				if key, ok := cacheKeys[dep]; ok {
-					depKeys[dep] = key
-				}
-			}
-			configPath := filepath.Join(pkg.Dir, workspace.PackageFile)
-			key, _, _ := cache.ComputeKey(pkg.Dir, configPath, phase, depKeys, ws.Config.Workspace.Ignore, arguments)
+			opts := executor.RunOptions{Phase: phase, NoCache: noCache, Arguments: arguments}
+			key, _ := executor.PhaseCacheKey(ws, name, opts, cacheKeys)
+			cacheKeys[name] = key
+			var entry *cache.Entry
 			if key != "" {
-				cacheKeys[name] = key
+				entry = store.Lookup(name, phase)
 			}
-
-			// Check cache status
-			isCached := false
-			if !noCache && key != "" {
-				if entry := store.Lookup(name, phase); entry != nil && entry.Key == key {
-					isCached = true
-				}
-			}
-
-			if isCached {
+			if entry != nil && entry.Key == key {
 				totalCached++
 				fmt.Printf("    %s  %s\n", ui.Bold.Render(name), ui.Check("cached"))
 			} else {
@@ -286,19 +272,15 @@ func printDryRun(ws *workspace.Info, packages []string, phase string, noCache bo
 				cmdCount := len(phaseConfig.Pre) + len(phaseConfig.Commands) + len(phaseConfig.Post)
 				totalCmds += cmdCount
 
-				reason := ""
-				if !noCache && key != "" {
-					if store.Lookup(name, phase) == nil {
+				reason := "cache disabled"
+				if key != "" {
+					if entry == nil {
 						reason = "no cache entry"
 					} else {
 						reason = "content changed"
 					}
 				}
-
-				label := fmt.Sprintf("will run (%s)", ui.FormatCount(cmdCount, "command", "commands"))
-				if reason != "" {
-					label += " — " + reason
-				}
+				label := fmt.Sprintf("will run (%s) — %s", ui.FormatCount(cmdCount, "command", "commands"), reason)
 				fmt.Printf("    %s  %s\n", ui.Bold.Render(name), ui.Muted.Render(label))
 
 				printCmdGroup("pre", phaseConfig.Pre)

@@ -128,5 +128,20 @@ func TestNearestField(t *testing.T) {
 func TestKnownFieldsForType_FindsNestedStruct(t *testing.T) {
 	var cfg PackageConfig
 	got := knownFieldsForType(&cfg, "config.Phase")
-	assert.ElementsMatch(t, []string{"pre", "commands", "post"}, got)
+	assert.ElementsMatch(t, []string{"pre", "commands", "post", "cache", "mcp"}, got)
+}
+
+func TestPhaseCacheConfig(t *testing.T) {
+	path := writeTempYAML(t, "takumi-pkg.yaml", `phases:
+  roadmap: {commands: [echo], cache: false}
+  test: {commands: [echo], cache: true}
+  build: {commands: [echo]}
+`)
+	cfg, err := LoadPackageConfig(path)
+	require.NoError(t, err)
+	assert.Equal(t, new(false), cfg.Phases["roadmap"].Cache)
+	assert.Equal(t, new(true), cfg.Phases["test"].Cache)
+	assert.Nil(t, cfg.Phases["build"].Cache)
+	_, err = LoadPackageConfig(writeTempYAML(t, "takumi-pkg.yaml", "phases: {test: {cache: sometimes}}"))
+	require.Error(t, err)
 }

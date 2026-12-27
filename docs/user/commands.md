@@ -26,6 +26,7 @@ Individual command pages are in [commands/](commands/).
 - [`takumi init`](commands/takumi_init.md) — Initialize a new package or workspace
 - [`takumi lint`](commands/takumi_lint.md) — Run lint phase for packages
 - [`takumi mcp install`](commands/takumi_mcp_install.md) — Register Takumi as a global MCP server for AI agents
+- [`takumi mcp resources`](commands/takumi_mcp_resources.md) — List declared workspace resources or print one text file
 - [`takumi mcp serve`](commands/takumi_mcp_serve.md) — Start MCP server over stdio
 - [`takumi pipeline`](commands/takumi_pipeline.md) — Run a reusable pipeline defined in takumi.yaml
 - [`takumi release`](commands/takumi_release.md) — Run release phase for packages

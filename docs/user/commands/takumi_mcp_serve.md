@@ -15,7 +15,8 @@ takumi mcp serve [flags]
 ### Options
 
 ```
-  -h, --help   help for serve
+      --agent string   Workspace MCP access profile
+  -h, --help           help for serve
 ```
 
 ### SEE ALSO

@@ -18,13 +18,15 @@ import (
 	"github.com/tfitz/takumi/src/workspace"
 )
 
-func registerTools(s *server.MCPServer) {
-	s.AddTool(statusTool, handleStatus)
-	s.AddTool(buildTool, handleBuild)
-	s.AddTool(testTool, handleTest)
-	s.AddTool(affectedTool, handleAffected)
-	s.AddTool(validateTool, handleValidate)
-	s.AddTool(graphTool, handleGraph)
+func builtinTools() []server.ServerTool {
+	return []server.ServerTool{
+		{Tool: statusTool, Handler: handleStatus},
+		{Tool: buildTool, Handler: handleBuild},
+		{Tool: testTool, Handler: handleTest},
+		{Tool: affectedTool, Handler: handleAffected},
+		{Tool: validateTool, Handler: handleValidate},
+		{Tool: graphTool, Handler: handleGraph},
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -382,6 +384,11 @@ func handleValidate(_ context.Context, _ gomcp.CallToolRequest) (*gomcp.CallTool
 			warnCount++
 			fmt.Fprintf(&b, "! %s — %s\n", f.Field, f.Message)
 		}
+	}
+
+	if err := ValidateConfig(ws); err != nil {
+		errCount++
+		fmt.Fprintf(&b, "✗ MCP: %v\n", err)
 	}
 
 	for _, pe := range ws.ParseErrors {

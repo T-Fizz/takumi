@@ -98,3 +98,55 @@ esac
     assert "takumi_status" in [t["name"] for t in results[2]["tools"]]
     assert not results[3].get("isError") and home.name in str(results[3]["content"]),results[3]
     print("Instruction setup, mock registration and MCP stdio passed")
+
+    (home / "ROADMAP.md").write_text("Current priorities\n")
+    (home / "takumi.yaml").write_text("""workspace:
+  name: app
+  mcp:
+    resources:
+      roadmap: {path: ROADMAP.md, description: Current priorities}
+    agents:
+      reader:
+        tools: [takumi_roadmap]
+        resources: [roadmap]
+  pipelines:
+    preview:
+      stages:
+        show: {phase: roadmap, cache: true}
+""")
+    (home / "takumi-pkg.yaml").write_text("""package: {name: app, version: 1.0.0}
+phases:
+  roadmap:
+    commands: ['echo ROADMAP.md']
+    cache: false
+    mcp: {name: roadmap, description: Print the path, read_only: true}
+  deploy:
+    commands: ['touch deployed']
+""")
+    run("validate")
+    for args in [("roadmap",), ("run", "roadmap"), ("pipeline", "preview")]:
+        assert "ROADMAP.md" in run(*args)
+    assert "cache disabled" in run("roadmap", "--dry-run")
+    assert not (home / ".takumi/cache/app.roadmap.json").exists()
+    assert run("mcp", "resources", "roadmap") == "Current priorities\n"
+    run("mcp", "serve", ok=False)
+    run("mcp", "serve", "--agent", "unknown", ok=False)
+    calls = requests[:3] + [
+        ("tools/call", {"name": "takumi_roadmap", "arguments": {}}),
+        ("resources/list", {}),
+        ("resources/read", {"uri": "takumi://workspace/roadmap"}),
+        ("tools/call", {"name": "takumi_deploy", "arguments": {}}),
+    ]
+    payload = "".join(
+        json.dumps(dict(jsonrpc="2.0", method=m, params=p, **({} if i == 1 else {"id": i}))) + "\n"
+        for i, (m, p) in enumerate(calls)
+    )
+    reply = subprocess.run([binary, "mcp", "serve", "--agent", "reader"], cwd=home, env=env,
+                           input=payload, text=True, capture_output=True, timeout=15, check=True)
+    messages = {r["id"]: r for r in map(json.loads, reply.stdout.splitlines())}
+    assert [t["name"] for t in messages[2]["result"]["tools"]] == ["takumi_roadmap"]
+    assert messages[3]["result"]["content"][0]["text"] == "ROADMAP.md\n"
+    assert messages[4]["result"]["resources"][0]["uri"] == "takumi://workspace/roadmap"
+    assert messages[5]["result"]["contents"][0]["text"] == "Current priorities\n"
+    assert "error" in messages[6] and not (home / "deployed").exists()
+    print("Uncached phases, MCP tools, resources and profile restrictions passed")

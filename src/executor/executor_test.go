@@ -1006,7 +1006,7 @@ func TestRun_ComputeKeyErrorFallback(t *testing.T) {
 }
 
 func TestRun_ParallelComputeKeyError(t *testing.T) {
-	// Same as above but in parallel — exercises runCachedLocal error path.
+	// Same as above but in parallel — exercises parallel key failures.
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
 		"good": {
 			Package: config.PackageMeta{Name: "good", Version: "1.0.0"},
@@ -1033,7 +1033,7 @@ func TestRun_ParallelComputeKeyError(t *testing.T) {
 
 func TestRun_ParallelWithDepsFromEarlierLevel(t *testing.T) {
 	// base at level 0, app1+app2 at level 1 (parallel).
-	// Exercises the snapshot/depKeys path in runParallelCached.
+	// Exercises dependency keys in parallel levels.
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
 		"base": {
 			Package: config.PackageMeta{Name: "base", Version: "1.0.0"},

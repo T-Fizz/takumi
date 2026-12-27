@@ -2,6 +2,7 @@
 package workspace
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,6 +96,10 @@ func ScanPackages(root string, ignore []string) (map[string]*DiscoveredPkg, []Sc
 			return nil
 		}
 
+		if prior, ok := pkgs[cfg.Package.Name]; ok {
+			parseErrors = append(parseErrors, ScanError{Path: path, Err: fmt.Errorf("duplicate package %q also defined in %s", cfg.Package.Name, prior.Dir)})
+			return nil
+		}
 		pkgs[cfg.Package.Name] = &DiscoveredPkg{
 			Name:   cfg.Package.Name,
 			Dir:    filepath.Dir(path),

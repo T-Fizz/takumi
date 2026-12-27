@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/tfitz/takumi/src/config"
+	takumimcp "github.com/tfitz/takumi/src/mcp"
 	"github.com/tfitz/takumi/src/ui"
 	"github.com/tfitz/takumi/src/workspace"
 )
@@ -137,6 +138,11 @@ func runValidate(cmd *cobra.Command, args []string) error {
 		} else {
 			fmt.Println(ui.StepDone("Pipeline " + ui.Bold.Render(name) + " — targets valid"))
 		}
+	}
+
+	if err := takumimcp.ValidateConfig(ws); err != nil {
+		fmt.Println(ui.Cross("MCP: " + err.Error()))
+		errors++
 	}
 
 	// Summary

@@ -3,9 +3,11 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 
 	"github.com/mark3labs/mcp-go/server"
 	"github.com/spf13/cobra"
@@ -14,9 +16,10 @@ import (
 )
 
 func init() {
+	mcpServeCmd.Flags().String("agent", "", "Workspace MCP access profile")
 	mcpInstallCmd.Flags().String("agent", "legacy", "Global client: codex, claude-code, claude-desktop, legacy")
 	mcpInstallCmd.Flags().Bool("dry-run", false, "Preview global registration")
-	mcpCmd.AddCommand(mcpServeCmd, mcpInstallCmd)
+	mcpCmd.AddCommand(mcpServeCmd, mcpInstallCmd, mcpResourcesCmd)
 	rootCmd.AddCommand(mcpCmd)
 }
 
@@ -24,6 +27,28 @@ var mcpCmd = &cobra.Command{
 	Use:   "mcp",
 	Short: "Model Context Protocol integration",
 	Long:  `Commands for MCP server integration with AI agents.`,
+}
+
+var mcpResourcesCmd = &cobra.Command{
+	Use:   "resources [name]",
+	Short: "List declared workspace resources or print one text file",
+	Args:  cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		ws := requireWorkspace()
+		if len(args) == 1 {
+			text, err := takumimcp.ReadResource(ws, args[0])
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprint(cmd.OutOrStdout(), text)
+			return err
+		}
+		resources := ws.Config.Workspace.MCP.Resources
+		for _, name := range slices.Sorted(maps.Keys(resources)) {
+			fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", name, resources[name].Description)
+		}
+		return nil
+	},
 }
 
 var mcpServeCmd = &cobra.Command{
@@ -36,7 +61,11 @@ the agent direct access to build, test, and other operations.`,
 }
 
 func runMCPServe(cmd *cobra.Command, args []string) error {
-	s := takumimcp.NewServer()
+	agent, _ := cmd.Flags().GetString("agent")
+	s, err := takumimcp.NewWorkspaceServer(agent)
+	if err != nil {
+		return err
+	}
 	return server.ServeStdio(s, server.WithWorkerPoolSize(1))
 }
 

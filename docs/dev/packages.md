@@ -53,12 +53,15 @@ type Finding struct{ ... }
     func ValidatePackage(cfg *PackageConfig) []Finding
     func ValidateVersionSet(cfg *VersionSetConfig) []Finding
     func ValidateWorkspace(cfg *WorkspaceConfig) []Finding
+type MCPAgent struct{ ... }
+type MCPResource struct{ ... }
 type PackageAI struct{ ... }
 type PackageConfig struct{ ... }
     func DefaultPackageConfig(name string) *PackageConfig
     func LoadPackageConfig(path string) (*PackageConfig, error)
 type PackageMeta struct{ ... }
 type Phase struct{ ... }
+type PhaseMCP struct{ ... }
 type Pipeline struct{ ... }
 type PipelineStage struct{ ... }
 type Runtime struct{ ... }
@@ -74,6 +77,7 @@ type WorkspaceAIRef struct{ ... }
 type WorkspaceConfig struct{ ... }
     func DefaultWorkspaceConfig(name string) *WorkspaceConfig
     func LoadWorkspaceConfig(path string) (*WorkspaceConfig, error)
+type WorkspaceMCP struct{ ... }
 type WorkspaceSettings struct{ ... }
 ```
 
@@ -88,6 +92,7 @@ Package executor runs build phases for packages in dependency order, with
 support for parallel execution within dependency levels.
 const RunSummarySchemaVersion = 1
 func NewRunID() string
+func PhaseCacheKey(ws *workspace.Info, name string, opts RunOptions, prior map[string]string) (string, int)
 func RecordMetrics(wsRoot string, results []Result) error
 func SummaryPath(wsRoot, runID string) string
 func WriteRunSummary(wsRoot string, summary RunSummary) error
@@ -122,12 +127,15 @@ type Level struct{ ... }
 
 ## mcp
 
-**Files:** server.go, tools.go
+**Files:** custom.go, resources.go, server.go, tools.go
 
 ```
 Package mcp provides a Model Context Protocol server that exposes takumi
 workspace operations as tools for AI agents.
 func NewServer() *server.MCPServer
+func NewWorkspaceServer(agent string) (*server.MCPServer, error)
+func ReadResource(ws *workspace.Info, name string) (string, error)
+func ValidateConfig(ws *workspace.Info) error
 ```
 
 ---
