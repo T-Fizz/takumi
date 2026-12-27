@@ -3,9 +3,11 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 
 	"github.com/mark3labs/mcp-go/server"
 	"github.com/spf13/cobra"
@@ -14,42 +16,84 @@ import (
 )
 
 func init() {
+	mcpServeCmd.Flags().String("agent", "", "Workspace MCP access profile")
 	mcpInstallCmd.Flags().String("agent", "legacy", "Global client: codex, claude-code, claude-desktop, legacy")
 	mcpInstallCmd.Flags().Bool("dry-run", false, "Preview global registration")
-	mcpCmd.AddCommand(mcpServeCmd, mcpInstallCmd)
+	mcpCmd.AddCommand(mcpServeCmd, mcpInstallCmd, mcpResourcesCmd)
 	rootCmd.AddCommand(mcpCmd)
 }
 
 var mcpCmd = &cobra.Command{
 	Use:   "mcp",
 	Short: "Model Context Protocol integration",
-	Long:  `Commands for MCP server integration with AI agents.`,
+	Long:  `Serve workspace tools and resources, register a client or read a resource.`,
+}
+
+var mcpResourcesCmd = &cobra.Command{
+	Use:   "resources [name]",
+	Short: "List declared workspace resources or print one text file",
+	Args:  cobra.MaximumNArgs(1),
+	RunE:  runMCPResources,
+}
+
+func runMCPResources(cmd *cobra.Command, args []string) error {
+	ws := requireWorkspace()
+	out := cmd.OutOrStdout()
+	if len(args) == 1 {
+		text, err := takumimcp.ReadResource(ws, args[0])
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprint(out, text)
+		return err
+	}
+
+	resources := ws.Config.Workspace.MCP.Resources
+	for _, name := range slices.Sorted(maps.Keys(resources)) {
+		if _, err := fmt.Fprintf(out, "%s\t%s\n", name, resources[name].Description); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 var mcpServeCmd = &cobra.Command{
 	Use:   "serve",
 	Short: "Start MCP server over stdio",
-	Long: `Start a Model Context Protocol server that exposes takumi workspace
-tools over stdio. Configure in your AI agent's MCP settings to give
-the agent direct access to build, test, and other operations.`,
+	Args:  cobra.NoArgs,
+	Long: `Serve workspace tools and resources over stdio.
+If takumi.yaml defines agent profiles, select one with --agent <profile>.`,
 	RunE: runMCPServe,
 }
 
 func runMCPServe(cmd *cobra.Command, args []string) error {
-	s := takumimcp.NewServer()
+	agent, err := cmd.Flags().GetString("agent")
+	if err != nil {
+		return fmt.Errorf("reading --agent: %w", err)
+	}
+	s, err := takumimcp.NewWorkspaceServer(agent)
+	if err != nil {
+		return err
+	}
 	return server.ServeStdio(s, server.WithWorkerPoolSize(1))
 }
 
 var mcpInstallCmd = &cobra.Command{
 	Use:   "install",
 	Short: "Register Takumi as a global MCP server for AI agents",
-	Long:  "Register a global stdio server. Default retains the historical ~/.claude/claude_desktop_config.json location. Select an explicit client for new installations.",
+	Long:  "Choose a client with --agent and preview the change with --dry-run. Without --agent, Takumi writes to ~/.claude/claude_desktop_config.json.",
 	RunE:  runMCPInstall,
 }
 
 func runMCPInstall(cmd *cobra.Command, args []string) error {
-	agent, _ := cmd.Flags().GetString("agent")
-	dry, _ := cmd.Flags().GetBool("dry-run")
+	agent, err := cmd.Flags().GetString("agent")
+	if err != nil {
+		return fmt.Errorf("reading --agent: %w", err)
+	}
+	dry, err := cmd.Flags().GetBool("dry-run")
+	if err != nil {
+		return fmt.Errorf("reading --dry-run: %w", err)
+	}
 	binPath, err := os.Executable()
 	if err != nil {
 		return err

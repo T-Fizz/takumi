@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/tfitz/takumi/src/config"
+	takumimcp "github.com/tfitz/takumi/src/mcp"
 	"github.com/tfitz/takumi/src/ui"
 	"github.com/tfitz/takumi/src/workspace"
 )
@@ -43,10 +44,7 @@ func runValidate(cmd *cobra.Command, args []string) error {
 
 	// 2. Unparseable package configs
 	for _, pe := range ws.ParseErrors {
-		relPath, _ := filepath.Rel(ws.Root, pe.Path)
-		if relPath == "" {
-			relPath = pe.Path
-		}
+		relPath := displayPath(ws.Root, pe.Path)
 		fmt.Printf("  %s %s\n", ui.Cross(""), ui.FilePath(relPath))
 		fmt.Printf("    %s %s\n", ui.Bullet(""), pe.Err)
 		errors++
@@ -61,10 +59,7 @@ func runValidate(cmd *cobra.Command, args []string) error {
 
 	for _, name := range names {
 		pkg := ws.Packages[name]
-		relPath, _ := filepath.Rel(ws.Root, filepath.Join(pkg.Dir, workspace.PackageFile))
-		if relPath == "" {
-			relPath = name + "/" + workspace.PackageFile
-		}
+		relPath := displayPath(ws.Root, filepath.Join(pkg.Dir, workspace.PackageFile))
 		findings := config.ValidatePackage(pkg.Config)
 		errors, warnings = printFindings(relPath, findings, errors, warnings)
 	}
@@ -107,7 +102,7 @@ func runValidate(cmd *cobra.Command, args []string) error {
 		fmt.Printf("  %s Dependency cycle detected: %s\n", ui.Cross(""), err)
 		errors++
 	} else {
-		fmt.Println(ui.StepDone("Dependency graph — no cycles"))
+		fmt.Println(ui.StepDone("Dependency graph: no cycles"))
 	}
 
 	// 7. Cross-validation: pipeline package and phase targets
@@ -135,8 +130,13 @@ func runValidate(cmd *cobra.Command, args []string) error {
 			fmt.Printf("  %s %s\n", ui.Cross(""), targetErr)
 			errors++
 		} else {
-			fmt.Println(ui.StepDone("Pipeline " + ui.Bold.Render(name) + " — targets valid"))
+			fmt.Println(ui.StepDone("Pipeline " + ui.Bold.Render(name) + ": targets valid"))
 		}
+	}
+
+	if err := takumimcp.ValidateConfig(ws); err != nil {
+		fmt.Println(ui.Cross("MCP: " + err.Error()))
+		errors++
 	}
 
 	// Summary
@@ -163,7 +163,7 @@ func runValidate(cmd *cobra.Command, args []string) error {
 
 func printFindings(label string, findings []config.Finding, errors, warnings int) (int, int) {
 	if len(findings) == 0 {
-		fmt.Println(ui.StepDone(ui.FilePath(label) + " — valid"))
+		fmt.Println(ui.StepDone(ui.FilePath(label) + ": valid"))
 		return errors, warnings
 	}
 
@@ -184,10 +184,10 @@ func printFindings(label string, findings []config.Finding, errors, warnings int
 	for _, f := range findings {
 		switch f.Severity {
 		case config.SeverityError:
-			fmt.Printf("    %s %s — %s\n", ui.Cross(""), ui.Muted.Render(f.Field), f.Message)
+			fmt.Printf("    %s %s: %s\n", ui.Cross(""), ui.Muted.Render(f.Field), f.Message)
 			errors++
 		case config.SeverityWarning:
-			fmt.Printf("    %s %s — %s\n", ui.Warn(""), ui.Muted.Render(f.Field), f.Message)
+			fmt.Printf("    %s %s: %s\n", ui.Warn(""), ui.Muted.Render(f.Field), f.Message)
 			warnings++
 		}
 	}

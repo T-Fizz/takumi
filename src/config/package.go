@@ -30,9 +30,18 @@ type Runtime struct {
 
 // Phase defines the commands for a build phase.
 type Phase struct {
-	Pre      []string `yaml:"pre,omitempty"`
-	Commands []string `yaml:"commands"`
-	Post     []string `yaml:"post,omitempty"`
+	MCP      *PhaseMCP `yaml:"mcp,omitempty"`
+	Cache    *bool     `yaml:"cache,omitempty"`
+	Pre      []string  `yaml:"pre,omitempty"`
+	Commands []string  `yaml:"commands"`
+	Post     []string  `yaml:"post,omitempty"`
+}
+
+// PhaseMCP opts one package phase into MCP tool discovery.
+type PhaseMCP struct {
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+	ReadOnly    bool   `yaml:"read_only,omitempty"`
 }
 
 // PackageAI holds AI-related metadata for a package.

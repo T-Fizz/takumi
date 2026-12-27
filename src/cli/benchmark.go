@@ -9,13 +9,13 @@ import (
 func init() {
 	benchmark := &cobra.Command{
 		Use:   "benchmark",
-		Short: "Explain the offline benchmark checks and manual pilot",
+		Short: "Show how to run the offline benchmark checks",
 		Args:  cobra.NoArgs,
 		RunE:  benchmarkGuide,
 	}
 	benchmark.AddCommand(&cobra.Command{
 		Use:   "iterate",
-		Short: "Explain the migration from the retired iterative benchmark",
+		Short: "Show the replacement for the old benchmark runner",
 		Args:  cobra.NoArgs,
 		RunE:  benchmarkGuide,
 	})

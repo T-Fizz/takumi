@@ -1,7 +1,4 @@
-// Package mcp_test contains end-to-end integration tests for Takumi's MCP server.
-// Each scenario simulates a full agent workflow: setup → build → test → break →
-// fix → ship. Tests go through the real MCP server dispatch path
-// (NewServer + HandleMessage) rather than calling handlers directly.
+// Package mcp_test exercises the MCP server through JSON-RPC requests.
 package mcp_test
 
 import (
@@ -19,10 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 	takumimcp "github.com/tfitz/takumi/src/mcp"
 )
-
-// ---------------------------------------------------------------------------
-// MCP call helpers — goes through the full JSON-RPC dispatch
-// ---------------------------------------------------------------------------
 
 // call invokes a tool through HandleMessage and returns the text result.
 func call(t *testing.T, toolName string, args map[string]any) (string, bool) {
@@ -69,10 +62,6 @@ func call(t *testing.T, toolName string, args map[string]any) (string, bool) {
 	return rpcResp.Result.Content[0].Text, rpcResp.Result.IsError
 }
 
-// ---------------------------------------------------------------------------
-// Transcript logger — writes human-readable session logs
-// ---------------------------------------------------------------------------
-
 type transcript struct {
 	f       *os.File
 	step    int
@@ -86,9 +75,8 @@ func newTranscript(t *testing.T, name string) *transcript {
 	f, err := os.Create(path)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		f.Close()
-		abs, _ := filepath.Abs(path)
-		t.Logf("Transcript written to: %s", abs)
+		require.NoError(t, f.Close())
+		t.Logf("Transcript written to %s", path)
 	})
 	tr := &transcript{f: f}
 	tr.writef("# %s", name)
@@ -124,7 +112,7 @@ func (tr *transcript) toolCall(toolName string, args map[string]any, output stri
 	// Sanitize temp dir paths so logs are readable
 	clean := output
 	if tr.rootDir != "" {
-		// macOS /private/var symlink resolves differently — handle both
+		// macOS may resolve /var to /private/var.
 		clean = strings.ReplaceAll(clean, "/private"+tr.rootDir, ".")
 		clean = strings.ReplaceAll(clean, tr.rootDir, ".")
 	}
@@ -163,10 +151,6 @@ func toolToCmd(toolName string, args map[string]any) string {
 	return strings.Join(parts, " ")
 }
 
-// ---------------------------------------------------------------------------
-// Git + filesystem helpers
-// ---------------------------------------------------------------------------
-
 func gitRun(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -195,15 +179,10 @@ func tcall(t *testing.T, tr *transcript, toolName string, args map[string]any) (
 	return text, isErr
 }
 
-// ---------------------------------------------------------------------------
-// Scenario 1: Local project — new developer, fresh repo
-// ---------------------------------------------------------------------------
-
 func TestE2E_LocalProject(t *testing.T) {
 	dir := t.TempDir()
 	tr := newTranscript(t, "local-project")
 
-	// ── Step 1: Developer has a local Go project with git ──────────────
 	tr.stepHeader("Developer has a local Go project with git")
 	gitRun(t, dir, "init")
 	gitRun(t, dir, "config", "user.email", "dev@example.com")
@@ -227,7 +206,6 @@ func TestMain_Runs(t *testing.T) {
 `), 0644)
 	tr.action("Local Go project with git, one service package: user-svc/")
 
-	// ── Step 2: Agent sets up takumi workspace ─────────────────────────
 	tr.stepHeader("Agent sets up takumi workspace")
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".takumi", "logs"), 0755))
 	os.WriteFile(filepath.Join(dir, "takumi.yaml"), []byte(`workspace:
@@ -255,7 +233,6 @@ phases:
 	chdir(t, dir)
 	tr.setRoot(dir)
 
-	// ── Step 3: Agent asks "what does this workspace look like?" ────────
 	tr.stepHeader("Agent asks: what does this workspace look like?")
 	t.Run("status_after_init", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_status", nil)
@@ -266,7 +243,6 @@ phases:
 		assert.Contains(t, text, "AI Agent: claude")
 	})
 
-	// ── Step 4: Agent validates the setup ──────────────────────────────
 	tr.stepHeader("Agent validates the setup")
 	t.Run("validate_clean", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_validate", nil)
@@ -274,7 +250,6 @@ phases:
 		assert.Contains(t, text, "All configurations valid")
 	})
 
-	// ── Step 5: Agent checks the dependency graph ──────────────────────
 	tr.stepHeader("Agent checks the dependency graph")
 	t.Run("graph_single_pkg", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_graph", nil)
@@ -283,7 +258,6 @@ phases:
 		assert.Contains(t, text, "user-svc")
 	})
 
-	// ── Step 6: Agent builds the project ───────────────────────────────
 	tr.stepHeader("Agent builds the project")
 	t.Run("first_build", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_build", nil)
@@ -293,7 +267,6 @@ phases:
 		assert.FileExists(t, filepath.Join(dir, ".takumi", "logs", "user-svc.build.log"))
 	})
 
-	// ── Step 7: Agent runs tests ───────────────────────────────────────
 	tr.stepHeader("Agent runs tests")
 	t.Run("first_test", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_test", nil)
@@ -301,16 +274,14 @@ phases:
 		assert.Contains(t, text, "Test completed: 1 passed")
 	})
 
-	// ── Step 8: Second build hits cache ────────────────────────────────
-	tr.stepHeader("Second build — should hit cache")
+	tr.stepHeader("Repeat the build to check the cache")
 	t.Run("cached_build", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_build", nil)
 		assert.False(t, isErr)
 		assert.Contains(t, text, "1 cached")
 	})
 
-	// ── Step 9: Developer says "add a /health endpoint" ────────────────
-	tr.stepHeader("Developer: 'add a /health endpoint' — agent modifies source")
+	tr.stepHeader("Developer: 'add a /health endpoint' (agent modifies source)")
 	os.WriteFile(filepath.Join(svcDir, "main.go"), []byte(`package main
 
 import "fmt"
@@ -321,7 +292,6 @@ func healthCheck() string { return "ok" }
 `), 0644)
 	tr.action("Added healthCheck() to user-svc/main.go")
 
-	// ── Step 10: Agent checks what's affected ──────────────────────────
 	tr.stepHeader("Agent checks what's affected by the change")
 	t.Run("affected_after_change", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_affected", nil)
@@ -330,7 +300,6 @@ func healthCheck() string { return "ok" }
 		assert.Contains(t, text, "user-svc")
 	})
 
-	// ── Step 11: Agent builds only affected packages ───────────────────
 	tr.stepHeader("Agent builds only affected packages")
 	t.Run("affected_build", func(t *testing.T) {
 		args := map[string]any{"affected": true}
@@ -340,8 +309,7 @@ func healthCheck() string { return "ok" }
 		assert.Contains(t, text, "user-svc")
 	})
 
-	// ── Step 12: Agent runs tests — this time they fail ────────────────
-	tr.stepHeader("Test failure — new health endpoint test fails")
+	tr.stepHeader("Test failure (new health endpoint test fails)")
 	os.WriteFile(filepath.Join(svcDir, "takumi-pkg.yaml"), []byte(`package:
   name: user-svc
   version: 0.1.0
@@ -365,8 +333,7 @@ phases:
 		assert.Contains(t, text, "Failed package logs")
 	})
 
-	// ── Step 13: Agent fixes the test ──────────────────────────────────
-	tr.stepHeader("Agent fixes the test — bumps version, fixes test command")
+	tr.stepHeader("Agent fixes the test (bumps version, fixes test command)")
 	os.WriteFile(filepath.Join(svcDir, "takumi-pkg.yaml"), []byte(`package:
   name: user-svc
   version: 0.2.0
@@ -380,7 +347,6 @@ phases:
 `), 0644)
 	tr.action("Fixed test command, bumped version to 0.2.0")
 
-	// ── Step 15: Agent re-runs tests — now they pass ───────────────────
 	tr.stepHeader("Agent re-runs tests after fix")
 	t.Run("test_after_fix", func(t *testing.T) {
 		args := map[string]any{"no_cache": true}
@@ -389,7 +355,6 @@ phases:
 		assert.Contains(t, text, "Test completed: 1 passed")
 	})
 
-	// ── Step 16: Final build before shipping ───────────────────────────
 	tr.stepHeader("Final build before shipping")
 	t.Run("final_build", func(t *testing.T) {
 		args := map[string]any{"no_cache": true}
@@ -398,7 +363,6 @@ phases:
 		assert.Contains(t, text, "Build completed: 1 passed")
 	})
 
-	// ── Step 17: Verify metrics were recorded ──────────────────────────
 	tr.stepHeader("Verify build metrics history")
 	t.Run("metrics_recorded", func(t *testing.T) {
 		data, err := os.ReadFile(filepath.Join(dir, ".takumi", "metrics.json"))
@@ -409,8 +373,7 @@ phases:
 		assert.GreaterOrEqual(t, len(metrics.Runs), 4)
 	})
 
-	// ── Step 18: Final status ──────────────────────────────────────────
-	tr.stepHeader("Final status — the full picture")
+	tr.stepHeader("Check final status")
 	t.Run("final_status", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_status", nil)
 		assert.False(t, isErr)
@@ -418,15 +381,10 @@ phases:
 	})
 }
 
-// ---------------------------------------------------------------------------
-// Scenario 2: GitHub clone — multi-repo workspace with dependencies
-// ---------------------------------------------------------------------------
-
 func TestE2E_GitHubClone(t *testing.T) {
 	dir := t.TempDir()
 	tr := newTranscript(t, "github-clone")
 
-	// ── Step 1: Simulate a cloned workspace with sources ───────────────
 	tr.stepHeader("Clone multi-package workspace from GitHub")
 	gitRun(t, dir, "init")
 	gitRun(t, dir, "config", "user.email", "dev@example.com")
@@ -502,8 +460,7 @@ phases:
 	chdir(t, dir)
 	tr.setRoot(dir)
 
-	// ── Step 2: Agent onboards ─────────────────────────────────────────
-	tr.stepHeader("Agent onboards — what am I looking at?")
+	tr.stepHeader("Inspect the workspace")
 	t.Run("onboard_status", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_status", nil)
 		assert.False(t, isErr)
@@ -514,7 +471,6 @@ phases:
 		assert.Contains(t, text, "api-gateway")
 	})
 
-	// ── Step 3: Agent explores the dependency graph ────────────────────
 	tr.stepHeader("Agent explores the dependency graph")
 	t.Run("dependency_graph", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_graph", nil)
@@ -526,7 +482,6 @@ phases:
 		assert.Contains(t, text, "api-gateway")
 	})
 
-	// ── Step 4: Agent validates everything ──────────────────────────────
 	tr.stepHeader("Agent validates all configs")
 	t.Run("validate_all", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_validate", nil)
@@ -534,7 +489,6 @@ phases:
 		assert.Contains(t, text, "All configurations valid")
 	})
 
-	// ── Step 5: Agent builds the entire workspace ──────────────────────
 	tr.stepHeader("Agent builds the entire workspace")
 	t.Run("full_build", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_build", nil)
@@ -542,7 +496,6 @@ phases:
 		assert.Contains(t, text, "Build completed: 3 passed")
 	})
 
-	// ── Step 6: Agent tests everything ─────────────────────────────────
 	tr.stepHeader("Agent tests everything")
 	t.Run("full_test", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_test", nil)
@@ -550,7 +503,6 @@ phases:
 		assert.Contains(t, text, "Test completed: 3 passed")
 	})
 
-	// ── Step 7: Developer modifies the library ─────────────────────────
 	tr.stepHeader("Developer: 'update token validation in shared-utils'")
 	os.WriteFile(filepath.Join(utilsDir, "utils.go"), []byte(`package utils
 
@@ -560,7 +512,6 @@ func ValidateToken(token string) bool {
 `), 0644)
 	tr.action("Modified shared-utils/utils.go")
 
-	// ── Step 8: Agent checks the blast radius ──────────────────────────
 	tr.stepHeader("Agent checks the blast radius")
 	t.Run("affected_after_lib_change", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_affected", nil)
@@ -573,7 +524,6 @@ func ValidateToken(token string) bool {
 		assert.Contains(t, text, "Total affected: 3")
 	})
 
-	// ── Step 9: Agent builds only affected packages ────────────────────
 	tr.stepHeader("Agent builds only affected packages")
 	t.Run("affected_build", func(t *testing.T) {
 		args := map[string]any{"affected": true}
@@ -583,7 +533,6 @@ func ValidateToken(token string) bool {
 		assert.Contains(t, text, "shared-utils")
 	})
 
-	// ── Step 10: Targeted test on the changed package ──────────────────
 	tr.stepHeader("Agent tests only the changed package first")
 	t.Run("targeted_test", func(t *testing.T) {
 		args := map[string]any{"packages": "shared-utils"}
@@ -593,7 +542,6 @@ func ValidateToken(token string) bool {
 		assert.Contains(t, text, "shared-utils")
 	})
 
-	// ── Step 11: Full test to verify nothing broke ─────────────────────
 	tr.stepHeader("Full test to verify nothing broke")
 	t.Run("full_test_after_change", func(t *testing.T) {
 		args := map[string]any{"no_cache": true}
@@ -602,16 +550,14 @@ func ValidateToken(token string) bool {
 		assert.Contains(t, text, "Test completed: 3 passed")
 	})
 
-	// ── Step 12: Verify caching works ──────────────────────────────────
-	tr.stepHeader("Verify caching — unchanged packages should be cached")
+	tr.stepHeader("Verify caching (unchanged packages should be cached)")
 	t.Run("build_with_cache", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_build", nil)
 		assert.False(t, isErr)
 		assert.Contains(t, text, "cached")
 	})
 
-	// ── Step 13: Final status ──────────────────────────────────────────
-	tr.stepHeader("Final status — healthy workspace")
+	tr.stepHeader("Check final status")
 	t.Run("final_status", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_status", nil)
 		assert.False(t, isErr)
@@ -620,15 +566,10 @@ func ValidateToken(token string) bool {
 	})
 }
 
-// ---------------------------------------------------------------------------
-// Scenario 3: Vibe-coder — zero experience, just wants an app
-// ---------------------------------------------------------------------------
-
 func TestE2E_VibeCoder(t *testing.T) {
 	dir := t.TempDir()
 	tr := newTranscript(t, "vibe-coder")
 
-	// ── Step 1: Agent starts from nothing ──────────────────────────────
 	tr.stepHeader("User: 'ok ai broski build me a portfolio app, also use this takumi thing idk'")
 	gitRun(t, dir, "init")
 	gitRun(t, dir, "config", "user.email", "vibes@example.com")
@@ -638,8 +579,7 @@ func TestE2E_VibeCoder(t *testing.T) {
 	chdir(t, dir)
 	tr.setRoot(dir)
 
-	// ── Step 2: Agent tries status before setup — gets discovery message ─
-	tr.stepHeader("Agent tries takumi status before setup — gets discovery guidance")
+	tr.stepHeader("Agent tries takumi status before setup (gets discovery guidance)")
 	t.Run("no_workspace_yet", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_status", nil)
 		assert.False(t, isErr, "status returns discovery message, not an error")
@@ -647,7 +587,6 @@ func TestE2E_VibeCoder(t *testing.T) {
 		assert.Contains(t, text, "takumi init")
 	})
 
-	// ── Step 3: Agent sets up workspace from scratch ───────────────────
 	tr.stepHeader("Agent reads takumi docs and sets up workspace from scratch")
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".takumi", "logs"), 0755))
 	os.WriteFile(filepath.Join(dir, "takumi.yaml"), []byte(`workspace:
@@ -657,7 +596,6 @@ func TestE2E_VibeCoder(t *testing.T) {
 `), 0644)
 	tr.action("Created .takumi/ directory and takumi.yaml")
 
-	// ── Step 4: Agent scaffolds frontend ───────────────────────────────
 	tr.stepHeader("Agent scaffolds frontend package")
 	frontendDir := filepath.Join(dir, "frontend")
 	require.NoError(t, os.MkdirAll(frontendDir, 0755))
@@ -677,7 +615,6 @@ phases:
 	os.WriteFile(filepath.Join(frontendDir, "app.js"), []byte("console.log('portfolio');\n"), 0644)
 	tr.action("Created frontend/ with takumi-pkg.yaml, index.html, app.js")
 
-	// ── Step 5: Agent scaffolds backend ────────────────────────────────
 	tr.stepHeader("Agent scaffolds backend package")
 	backendDir := filepath.Join(dir, "backend")
 	require.NoError(t, os.MkdirAll(backendDir, 0755))
@@ -695,7 +632,6 @@ phases:
 	os.WriteFile(filepath.Join(backendDir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0644)
 	tr.action("Created backend/ with takumi-pkg.yaml, main.go")
 
-	// ── Step 6: Agent creates shared types + wires deps ────────────────
 	tr.stepHeader("Agent creates shared types package and wires dependencies")
 	typesDir := filepath.Join(dir, "types")
 	require.NoError(t, os.MkdirAll(typesDir, 0755))
@@ -741,7 +677,6 @@ phases:
 	gitRun(t, dir, "commit", "-m", "initial scaffold")
 	tr.action("Created types/ with takumi-pkg.yaml, wired frontend/backend deps, committed")
 
-	// ── Step 7: Agent checks what it built ─────────────────────────────
 	tr.stepHeader("Agent checks what it built")
 	t.Run("status_after_scaffold", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_status", nil)
@@ -753,7 +688,6 @@ phases:
 		assert.Contains(t, text, "types")
 	})
 
-	// ── Step 8: Agent validates ────────────────────────────────────────
 	tr.stepHeader("Agent validates before building")
 	t.Run("validate_scaffold", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_validate", nil)
@@ -761,7 +695,6 @@ phases:
 		assert.Contains(t, text, "All configurations valid")
 	})
 
-	// ── Step 9: Agent checks the graph ─────────────────────────────────
 	tr.stepHeader("Agent checks the dependency graph")
 	t.Run("graph_shows_structure", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_graph", nil)
@@ -770,7 +703,6 @@ phases:
 		assert.Contains(t, text, "types")
 	})
 
-	// ── Step 10: Agent builds everything ───────────────────────────────
 	tr.stepHeader("Agent builds everything")
 	t.Run("first_build", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_build", nil)
@@ -778,7 +710,6 @@ phases:
 		assert.Contains(t, text, "Build completed: 3 passed")
 	})
 
-	// ── Step 11: Agent runs tests ──────────────────────────────────────
 	tr.stepHeader("Agent runs tests")
 	t.Run("first_test", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_test", nil)
@@ -788,7 +719,6 @@ phases:
 		assert.Contains(t, text, "backend")
 	})
 
-	// ── Step 12: User requests a contact form — agent introduces error ─
 	tr.stepHeader("User: 'add a contact form' -- agent introduces build error")
 	os.WriteFile(filepath.Join(frontendDir, "contact.js"), []byte("// contact form component\n"), 0644)
 	os.WriteFile(filepath.Join(frontendDir, "takumi-pkg.yaml"), []byte(`package:
@@ -807,7 +737,6 @@ phases:
 `), 0644)
 	tr.action("Added contact.js, updated frontend build -- has missing module error")
 
-	// ── Step 13: Agent builds frontend — fails ─────────────────────────
 	tr.stepHeader("Agent builds frontend -- fails!")
 	t.Run("build_fails_on_new_feature", func(t *testing.T) {
 		args := map[string]any{"packages": "frontend", "no_cache": true}
@@ -817,7 +746,6 @@ phases:
 		assert.Contains(t, text, "frontend")
 	})
 
-	// ── Step 14: Agent fixes the build ─────────────────────────────────
 	tr.stepHeader("Agent fixes the build error")
 	os.WriteFile(filepath.Join(frontendDir, "takumi-pkg.yaml"), []byte(`package:
   name: frontend
@@ -835,7 +763,6 @@ phases:
 `), 0644)
 	tr.action("Fixed frontend build commands, removed missing module reference")
 
-	// ── Step 16: Agent rebuilds — passes ───────────────────────────────
 	tr.stepHeader("Agent rebuilds frontend -- passes")
 	t.Run("build_after_fix", func(t *testing.T) {
 		args := map[string]any{"packages": "frontend", "no_cache": true}
@@ -844,7 +771,6 @@ phases:
 		assert.Contains(t, text, "Build completed: 1 passed")
 	})
 
-	// ── Step 17: Full test suite before shipping ───────────────────────
 	tr.stepHeader("Full test suite before shipping")
 	t.Run("full_test_before_ship", func(t *testing.T) {
 		args := map[string]any{"no_cache": true}
@@ -855,7 +781,6 @@ phases:
 		assert.Contains(t, text, "backend")
 	})
 
-	// ── Step 18: Ship build — cached where possible ────────────────────
 	tr.stepHeader("Ship build -- types + backend should be cached")
 	t.Run("ship_build", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_build", nil)
@@ -863,7 +788,6 @@ phases:
 		assert.Contains(t, text, "cached")
 	})
 
-	// ── Step 19: Final status ──────────────────────────────────────────
 	tr.stepHeader("Final status -- portfolio app is ready to ship")
 	t.Run("ready_to_ship", func(t *testing.T) {
 		text, isErr := tcall(t, tr, "takumi_status", nil)
@@ -873,7 +797,6 @@ phases:
 		assert.Contains(t, text, "Recent Builds")
 	})
 
-	// ── Step 20: Verify build history ──────────────────────────────────
 	tr.stepHeader("Verify full build history")
 	t.Run("build_history", func(t *testing.T) {
 		data, err := os.ReadFile(filepath.Join(dir, ".takumi", "metrics.json"))

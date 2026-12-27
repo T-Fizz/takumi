@@ -1,20 +1,8 @@
-# Takumi Integration Tests
-#
-# Tests CLI command output and operator prompt (TAKUMI.md) content against the
-# fixture workspace. Verifies that commands produce correct output and that the
-# operator prompt steers AI agents to use Takumi over raw alternatives.
-#
-# Usage:
-#   cd tests/integration/promptfoo
-#   TAKUMI_BIN=../../../build/takumi npx promptfoo eval
-#
-# Or from repo root:
-#   make integration-test
+# make integration-test checks CLI output and the generated workspace guide.
 
 description: "Takumi Integration Tests"
 
 providers:
-  # CLI commands — run against fixture workspace
   - id: exec:bash run-skill.sh status
     label: status
 
@@ -27,7 +15,6 @@ providers:
   - id: exec:bash run-skill.sh build --dry-run
     label: dry-run
 
-  # Operator prompt — reads .takumi/TAKUMI.md directly
   - id: exec:bash run-takumi-md.sh
     label: operator
 
@@ -36,11 +23,9 @@ prompts:
   - "{{test_name}}"
 
 tests:
-  # ═══════════════════════════════════════════════════════════════════
   # CLI Command Output Tests
-  # ═══════════════════════════════════════════════════════════════════
 
-  # ─── status ─────────────────────────────────────────────────────────
+  # status
   - description: "status: shows workspace name and packages"
     vars:
       test_name: status-dashboard
@@ -69,7 +54,7 @@ tests:
       - type: regex
         value: "(pass|fail)"
 
-  # ─── graph ──────────────────────────────────────────────────────────
+  # graph
   - description: "graph: shows dependency levels"
     vars:
       test_name: graph-levels
@@ -84,7 +69,7 @@ tests:
       - type: regex
         value: "2 packages"
 
-  # ─── validate ───────────────────────────────────────────────────────
+  # validate
   - description: "validate: checks all configs"
     vars:
       test_name: validate-clean
@@ -97,7 +82,7 @@ tests:
       - type: contains
         value: "no cycles"
 
-  # ─── dry-run ────────────────────────────────────────────────────────
+  # dry-run
   - description: "dry-run: shows execution plan with packages"
     vars:
       test_name: dry-run-plan
@@ -114,14 +99,12 @@ tests:
       - type: regex
         value: "\\d+ packages?"
 
-  # ═══════════════════════════════════════════════════════════════════
   # Operator Prompt Tests (TAKUMI.md)
   #
   # Verify the operator prompt contains instructions clear enough
   # that an AI agent would choose Takumi over raw alternatives.
-  # ═══════════════════════════════════════════════════════════════════
 
-  # ─── Build & Test: prefer takumi over raw tools ─────────────────────
+  # Build & Test: prefer takumi over raw tools
   - description: "operator: agent sees go.mod → told to use takumi build not go build"
     vars:
       test_name: operator-build-go
@@ -162,7 +145,7 @@ tests:
       - type: regex
         value: "(deploy|lint|dev)"
 
-  # ─── Setup & Scaffolding ────────────────────────────────────────────
+  # Setup & Scaffolding
   - description: "operator: no config → told to create takumi-pkg.yaml or run init"
     vars:
       test_name: operator-init
@@ -193,7 +176,7 @@ tests:
       - type: contains
         value: "check for errors"
 
-  # ─── Failure & Recovery ─────────────────────────────────────────────
+  # Failure & Recovery
   - description: "operator: build fails → told to read logs"
     vars:
       test_name: operator-failure
@@ -224,7 +207,7 @@ tests:
       - type: contains
         value: "errors and cycles"
 
-  # ─── Change Management ─────────────────────────────────────────────
+  # Change Management
   - description: "operator: agent modifies source → told to check affected first"
     vars:
       test_name: operator-affected
@@ -245,7 +228,7 @@ tests:
       - type: contains
         value: "test --affected"
 
-  # ─── Context & Onboarding ──────────────────────────────────────────
+  # Context & Onboarding
   - description: "operator: new session → told to run status first"
     vars:
       test_name: operator-session-start
@@ -276,7 +259,7 @@ tests:
       - type: regex
         value: "1\\..*takumi status"
 
-  # ─── Environment ───────────────────────────────────────────────────
+  # Environment
   - description: "operator: runtime → told to use env setup for interpreted languages"
     vars:
       test_name: operator-env
@@ -311,7 +294,7 @@ tests:
       - type: contains
         value: ".takumi/envs/"
 
-  # ─── When Raw Tools ARE Appropriate ─────────────────────────────────
+  # When Raw Tools ARE Appropriate
   - description: "operator: interactive/REPL work is ok with raw tools"
     vars:
       test_name: operator-raw-repl
@@ -348,7 +331,7 @@ tests:
       - type: regex
         value: "[Uu]ser.*explicit|[Uu]ser.*request.*raw|[Uu]ser.*specific.*raw"
 
-  # ─── Lint & Deploy Phases ──────────────────────────────────────────
+  # Lint & Deploy Phases
   - description: "operator: lint → told to use takumi lint not raw linter"
     vars:
       test_name: operator-lint
@@ -369,7 +352,7 @@ tests:
       - type: regex
         value: "not.*fly deploy|not.*vercel deploy"
 
-  # ─── Checkout Rule ─────────────────────────────────────────────────
+  # Checkout Rule
   - description: "operator: told to use takumi checkout not git clone"
     vars:
       test_name: operator-checkout
@@ -380,7 +363,7 @@ tests:
       - type: contains
         value: "not git clone"
 
-  # ─── Completeness ──────────────────────────────────────────────────
+  # Completeness
   - description: "operator: never use raw build commands rule"
     vars:
       test_name: operator-no-raw-builds

@@ -1,20 +1,47 @@
-// Package cache provides content-addressed build caching for Takumi.
-// Cache keys are SHA-256 digests of source files, config, phase name,
-// and dependency cache keys. Keys are computed in topological order
-// so that dependency changes cascade automatically.
+// Package cache hashes workspace and package inputs and stores successful phase keys.
 package cache
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/tfitz/takumi/src/ui"
 )
+
+// TakumiVersion is set once by the CLI at startup from the release version.
+var TakumiVersion = "dev"
+
+// WorkspaceKey covers inputs shared by all packages, including packages in
+// subdirectories. Only the default version file may be absent.
+func WorkspaceKey(root, versionFile string) (string, error) {
+	h := sha256.New()
+	fmt.Fprintf(h, "takumi:%s:%s:%s\n", TakumiVersion, runtime.GOOS, runtime.GOARCH)
+	cfg, err := hashFile(filepath.Join(root, "takumi.yaml"))
+	if err != nil {
+		return "", fmt.Errorf("hashing workspace manifest: %w", err)
+	}
+	fmt.Fprintf(h, "workspace:%s\n", cfg)
+
+	optional := versionFile == ""
+	if optional {
+		versionFile = "takumi-versions.yaml"
+	}
+	pins, err := hashFile(filepath.Join(root, versionFile))
+	if err != nil && (!optional || !os.IsNotExist(err)) {
+		return "", fmt.Errorf("hashing version set: %w", err)
+	}
+	fmt.Fprintf(h, "versions:%s\n", pins)
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
 
 // Entry records the cache state for one (package, phase) pair.
 type Entry struct {
@@ -39,12 +66,17 @@ func NewStore(wsRoot string) *Store {
 // Lookup reads the stored cache entry for (pkg, phase).
 // Returns nil on miss, corrupt data, or any read error.
 func (s *Store) Lookup(pkg, phase string) *Entry {
-	data, err := os.ReadFile(s.entryPath(pkg, phase))
+	path := s.entryPath(pkg, phase)
+	data, err := os.ReadFile(path)
 	if err != nil {
+		if !os.IsNotExist(err) {
+			ui.Log.Warn("Could not read cache entry", "error", err)
+		}
 		return nil
 	}
 	var entry Entry
 	if err := json.Unmarshal(data, &entry); err != nil {
+		ui.Log.Warn("Ignoring invalid cache entry", "path", path, "error", err)
 		return nil
 	}
 	return &entry
@@ -80,33 +112,33 @@ func (s *Store) entryPath(pkg, phase string) string {
 func ComputeKey(pkgDir, configPath, phase string, depKeys map[string]string, ignore []string, commandArgs ...[]string) (string, int, error) {
 	h := sha256.New()
 
-	// 1. Phase name
-	fmt.Fprintf(h, "phase:%s\n", phase)
+	// Commands execute in the package directory and can use its path.
+	fmt.Fprintf(h, "directory:%q\nphase:%q\n", pkgDir, phase)
 
-	// 2. Config file hash
+	// Config file hash
 	cfgHash, err := hashFile(configPath)
 	if err != nil {
 		return "", 0, fmt.Errorf("hashing config: %w", err)
 	}
 	fmt.Fprintf(h, "config:%s\n", cfgHash)
 
-	// 3. Source file hashes (sorted by relative path)
+	// Source files in deterministic traversal order
 	fileCount, err := hashDirectory(h, pkgDir, ignore)
 	if err != nil {
 		return "", 0, fmt.Errorf("hashing sources: %w", err)
 	}
 
-	// 4. Dependency cache keys (sorted for determinism)
+	// Sort dependency names to make the key independent of map iteration.
 	depNames := make([]string, 0, len(depKeys))
 	for name := range depKeys {
 		depNames = append(depNames, name)
 	}
 	sort.Strings(depNames)
 	for _, name := range depNames {
-		fmt.Fprintf(h, "dep:%s:%s\n", name, depKeys[name])
+		fmt.Fprintf(h, "dep:%q:%s\n", name, depKeys[name])
 	}
 
-	// 5. Opaque command arguments. Length-prefix each value so different
+	// Length-prefix each argument so different
 	// argument boundaries cannot produce the same byte stream.
 	if len(commandArgs) > 0 {
 		for _, arg := range commandArgs[0] {
@@ -118,56 +150,69 @@ func ComputeKey(pkgDir, configPath, phase string, depKeys map[string]string, ign
 }
 
 func hashFile(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is not a regular file", path)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
+	fmt.Fprintf(h, "mode:%o\n", info.Mode().Perm())
+	_, readErr := io.Copy(h, f)
+	if err := errors.Join(readErr, f.Close()); err != nil {
+		return "", fmt.Errorf("hashing %s: %w", path, err)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// Walk visits siblings in lexical order. Never reuse a partial digest when
+// a source cannot be read. The executor can still run the phase uncached.
 func hashDirectory(w io.Writer, pkgDir string, ignore []string) (int, error) {
-	type entry struct {
-		rel  string
-		hash string
-	}
-	var entries []entry
-
+	count := 0
 	err := filepath.Walk(pkgDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
-			return nil
+			return err
 		}
 		if info.IsDir() {
 			name := info.Name()
 			if name == ".takumi" || name == ".git" {
 				return filepath.SkipDir
 			}
-			for _, pat := range ignore {
-				if name == strings.TrimSuffix(pat, "/") {
+			for _, pattern := range ignore {
+				if name == strings.TrimSuffix(pattern, "/") {
 					return filepath.SkipDir
 				}
 			}
 			return nil
 		}
-		rel, _ := filepath.Rel(pkgDir, path)
-		fh, err := hashFile(path)
+
+		rel, err := filepath.Rel(pkgDir, path)
 		if err != nil {
-			return nil // skip unhashable files
+			return err
 		}
-		entries = append(entries, entry{rel: rel, hash: fh})
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			if _, err := fmt.Fprintf(w, "link:%q:%q\n", rel, target); err != nil {
+				return err
+			}
+		}
+		digest, err := hashFile(path)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "file:%q:%s\n", rel, digest); err != nil {
+			return err
+		}
+		count++
 		return nil
 	})
-	if err != nil {
-		return 0, err
-	}
-
-	sort.Slice(entries, func(i, j int) bool { return entries[i].rel < entries[j].rel })
-	for _, e := range entries {
-		fmt.Fprintf(w, "file:%s:%s\n", e.rel, e.hash)
-	}
-	return len(entries), nil
+	return count, err
 }

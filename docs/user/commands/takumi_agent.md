@@ -10,5 +10,5 @@ Manage workspace instructions
 
 ### SEE ALSO
 
-* [takumi](takumi.md)	 - Takumi (匠) — AI-aware, language-agnostic package builder
+* [takumi](takumi.md)	 - Run project commands in dependency order
 * [takumi agent setup](takumi_agent_setup.md)	 - Add Codex instructions to an existing workspace

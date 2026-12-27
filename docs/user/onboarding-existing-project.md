@@ -1,21 +1,18 @@
-# Onboarding an Existing Project
+# Add Takumi to an existing repository
 
-Install Takumi once on your machine. Repeat steps 1, 2 and 4 at the root of each independent repository. Keep sibling repositories outside a shared .takumi parent for separate caches and instructions. If the repo already has .takumi, review the existing configs and skip initialization.
+Run `takumi status` from the repository root. If it already shows this workspace, skip initialization. If it shows a parent workspace, `takumi init` will add a package there. Keep [independent repositories](getting-started.md#independent-repositories) outside a shared workspace.
 
-## 1. Initialize the Workspace
+## 1. Initialize the workspace
 
-`cd` into your project root and run:
-
-```bash
-cd your-project
+```sh
 takumi init --agent none
 ```
 
-This creates `.takumi/`, `takumi.yaml`, and a root `takumi-pkg.yaml` with placeholder commands. Use --agent codex instead for Codex instructions.
+This creates `.takumi/`, `takumi.yaml` and a root `takumi-pkg.yaml`. Use `--agent codex` to add Codex instructions.
 
-## 2. Configure the Root Package
+## 2. Set the package commands
 
-Edit `takumi-pkg.yaml` with your actual build commands:
+For a single Go module, edit `takumi-pkg.yaml` in the repository root. Replace the commands with the ones you normally run.
 
 ```yaml
 package:
@@ -33,11 +30,13 @@ phases:
       - golangci-lint run
 ```
 
-If your project is a single component, you're done — skip to step 4.
+For a single package, continue with [validation](#4-validate-and-preview).
 
-## 3. (Multi-Component Projects) Create Sub-Packages
+## 3. Split a project into packages
 
-If your project has multiple components (services, libraries, apps), create a `takumi-pkg.yaml` in each component directory:
+If each component has its own build, move the root package manifest into the first component and add one to each remaining component. Keep a root manifest only if the root also has commands of its own.
+
+In this example, `services/api` uses the library in `internal`. Run each command from its package directory to check that it works.
 
 ```yaml
 # internal/takumi-pkg.yaml
@@ -59,7 +58,7 @@ package:
   name: api
   version: 1.0.0
 dependencies:
-  - internal                    # declares: api depends on internal
+  - internal
 phases:
   build:
     commands:
@@ -69,11 +68,9 @@ phases:
       - go test ./...
 ```
 
-Takumi discovers packages by scanning for `takumi-pkg.yaml` files recursively. The `dependencies` field controls build order — Takumi will build `internal` before `api`.
+Takumi finds both manifests under the workspace root. The dependency on `internal` makes it build first. A change to `internal` also invalidates the cached build for `api`.
 
-### Tip: Output Binaries to a Shared Directory
-
-If your build produces binaries, output them to a directory listed in `takumi.yaml`'s ignore list so they don't invalidate the cache:
+Add `build/` to `workspace.ignore` in `takumi.yaml` so binaries stay out of the cache key. Keep your existing ignore entries.
 
 ```yaml
 # takumi.yaml
@@ -86,7 +83,7 @@ workspace:
     - build/                    # build outputs go here
 ```
 
-## 4. Validate and Preview
+## 4. Validate and preview
 
 ```bash
 takumi validate                  # Check all configs for errors
@@ -94,94 +91,22 @@ takumi graph                     # See dependency order
 takumi build --dry-run           # Preview what will run
 ```
 
-Example output:
+In the two-package example, `takumi graph` should place `internal` in level 0 and `api` in level 1. Fix any missing dependencies before building.
 
-```
-Dependency Graph
+## 5. Build and test
 
-  Level 0 (no deps)
-    internal
-
-  Level 1
-    api ← internal
-    web ← internal
-
-3 packages in 2 levels
+```sh
+takumi build
+takumi test
+takumi build
+takumi status
 ```
 
-Level 0 packages build first. Packages within the same level run in parallel.
+The second build should report cached packages if the inputs stayed the same. If a package runs again, check [what changed](cache.md).
 
-## 5. Build and Test
+## Optional setup
 
-```bash
-takumi build                     # Build in dependency order
-takumi test                      # Run tests
-takumi status                    # Full dashboard
-```
-
-Run the same build again — unchanged packages are skipped via content-addressed caching:
-
-```
-✓ internal cached
-✓ api cached
-✓ web cached
-3 cached
-```
-
-## 6. (Optional) Runtime Environments
-
-If a package needs an isolated environment (virtualenv, nvm, etc.):
-
-```yaml
-# services/ml-pipeline/takumi-pkg.yaml
-package:
-  name: ml-pipeline
-  version: 0.1.0
-runtime:
-  setup:
-    - python -m venv {{env_dir}}
-    - "{{env_dir}}/bin/pip install -r requirements.txt"
-  env:
-    PATH: "{{env_dir}}/bin:$PATH"
-    PYTHONPATH: ./src
-phases:
-  build:
-    commands:
-      - python -m compileall src/
-  test:
-    commands:
-      - pytest tests/
-```
-
-```bash
-takumi env setup                 # Create all environments
-takumi env list                  # Check status
-```
-
-`{{env_dir}}` resolves to `.takumi/envs/<package-name>/` — a dedicated directory per package.
-
-## 7. (Optional) Generate Documentation
-
-```bash
-takumi docs generate             # Auto-generate docs from configs
-```
-
-Creates `docs/user/` with:
-- `commands.md` — CLI reference from Cobra definitions
-- `config-reference.md` — annotated YAML schemas
-- `packages.md` — table of all packages with versions, deps, phases
-
-## 8. (Optional) Track External Repos
-
-If your workspace spans multiple git repositories:
-
-```bash
-takumi checkout git@github.com:org/shared-lib.git
-takumi sync                      # Pull all tracked sources
-```
-
-This clones the repo, scans it for `takumi-pkg.yaml` files, and registers it in `takumi.yaml`.
-
-## 9. Optional agent tools
-
-[Choose a client and review its registration scope](ai-skills.md). Start in the workspace root and ask for takumi_status before using build tools.
+- [Runtime environments](configuration.md#variable-substitution) let you run setup commands for each package with `takumi env setup`.
+- [Generate documentation](commands/takumi_docs_generate.md) to list the commands and packages in this workspace. Review generated files before committing them.
+- [Track another repository](commands/takumi_checkout.md) with `takumi checkout <url>`. Use `takumi sync` to update tracked sources.
+- [Connect an agent](ai-skills.md) and call `takumi_status` to verify its working directory.

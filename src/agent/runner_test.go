@@ -37,8 +37,6 @@ func anthropicProviderCfg() *ProviderConfig {
 	return &ProviderConfig{Name: "anthropic", APIKey: "k", Model: "m"}
 }
 
-// TestRun_NaturalCompletion_OneTurn verifies that a text-only response with
-// no tool calls returns immediately as Result.Output after exactly 1 turn.
 func TestRun_NaturalCompletion_OneTurn(t *testing.T) {
 	withMockHTTP(t, anthropicTextResponse("done"))
 
@@ -48,8 +46,6 @@ func TestRun_NaturalCompletion_OneTurn(t *testing.T) {
 	assert.Equal(t, 1, res.Turns)
 }
 
-// TestRun_ExecutesToolThenContinues verifies the runner: dispatches the tool
-// call, feeds the result back, and reaches completion on the next turn.
 func TestRun_ExecutesToolThenContinues(t *testing.T) {
 	executed := false
 	tool := Tool{
@@ -73,8 +69,6 @@ func TestRun_ExecutesToolThenContinues(t *testing.T) {
 	assert.Equal(t, 2, res.Turns)
 }
 
-// TestRun_CompletionTool_ReturnsToolInputAsOutput verifies that calling the
-// configured CompletionTool ends the run with the tool's named input as Output.
 func TestRun_CompletionTool_ReturnsToolInputAsOutput(t *testing.T) {
 	cfg := runConfig(Tool{
 		Name: "submit",
@@ -93,8 +87,6 @@ func TestRun_CompletionTool_ReturnsToolInputAsOutput(t *testing.T) {
 	assert.Equal(t, 1, res.Turns)
 }
 
-// TestRun_UnknownTool_ReportedAsErrorResult verifies an unknown tool name from
-// the LLM is reported back as an error tool-result, not a hard failure.
 func TestRun_UnknownTool_ReportedAsErrorResult(t *testing.T) {
 	withMockHTTP(t,
 		anthropicToolCallResponse("tu_1", "ghost-tool", `{}`),
@@ -107,8 +99,6 @@ func TestRun_UnknownTool_ReportedAsErrorResult(t *testing.T) {
 	assert.Equal(t, 2, res.Turns)
 }
 
-// TestRun_ToolErrorIsForwarded verifies that when a tool's Execute returns
-// isErr=true, that flag travels back to the LLM in the next turn's tool result.
 func TestRun_ToolErrorIsForwarded(t *testing.T) {
 	tool := Tool{
 		Name: "broken",
@@ -125,12 +115,10 @@ func TestRun_ToolErrorIsForwarded(t *testing.T) {
 	res, err := Run(context.Background(), anthropicProviderCfg(), runConfig(tool), "go")
 	require.NoError(t, err)
 	assert.Equal(t, 2, res.Turns)
-	// Tool error must not abort the loop — agent gets a chance to recover.
+	// The next turn receives the tool error and can retry.
 	assert.Equal(t, "recovered", res.Output)
 }
 
-// TestRun_MaxTurnsExceeded_ReturnsError verifies the runner enforces the
-// MaxTurns cap with a clear error, not an infinite loop.
 func TestRun_MaxTurnsExceeded_ReturnsError(t *testing.T) {
 	tool := Tool{
 		Name:    "loop",
@@ -139,7 +127,6 @@ func TestRun_MaxTurnsExceeded_ReturnsError(t *testing.T) {
 	cfg := runConfig(tool)
 	cfg.MaxTurns = 2
 
-	// Tool-call forever — never completes.
 	withMockHTTP(t,
 		anthropicToolCallResponse("tu_1", "loop", `{}`),
 		anthropicToolCallResponse("tu_2", "loop", `{}`),
@@ -150,8 +137,6 @@ func TestRun_MaxTurnsExceeded_ReturnsError(t *testing.T) {
 	assert.Contains(t, err.Error(), "exceeded 2 turns")
 }
 
-// TestRun_OnToolCallCallback_FiresForEveryCall verifies the OnToolCall hook
-// fires once per tool invocation with the right name and input.
 func TestRun_OnToolCallCallback_FiresForEveryCall(t *testing.T) {
 	type observed struct {
 		name  string
@@ -179,8 +164,6 @@ func TestRun_OnToolCallCallback_FiresForEveryCall(t *testing.T) {
 	assert.Equal(t, float64(1), seen[0].input["x"])
 }
 
-// TestRun_ChatErrorBubblesUpWithTurnContext verifies that a transport error
-// is wrapped with "turn N" so the failing turn is identifiable in logs.
 func TestRun_ChatErrorBubblesUpWithTurnContext(t *testing.T) {
 	original := httpPostJSON
 	httpPostJSON = func(url string, headers map[string]string, body any) ([]byte, error) {
@@ -194,8 +177,6 @@ func TestRun_ChatErrorBubblesUpWithTurnContext(t *testing.T) {
 	assert.Contains(t, err.Error(), "network down")
 }
 
-// TestRun_UnsupportedProvider_ErrorsBeforeAnyHTTPCall verifies that misconfigured
-// providers fail fast — no wasted API call.
 func TestRun_UnsupportedProvider_ErrorsBeforeAnyHTTPCall(t *testing.T) {
 	called := 0
 	original := httpPostJSON

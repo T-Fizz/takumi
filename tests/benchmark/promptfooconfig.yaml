@@ -1,17 +1,6 @@
-# Takumi Runbook Benchmarks — Deterministic Tests
-#
-# Runs each scenario (new project, onboard Go, onboard Python) and checks that
-# every step succeeded. These tests validate that the user-facing documentation
-# produces working results when followed literally.
-#
-# Usage:
-#   cd tests/benchmark
-#   TAKUMI_BIN=../../build/takumi npx --yes promptfoo@latest eval --no-cache
-#
-# Or from repo root:
-#   make benchmark
+# Run make benchmark to check the documented setup steps.
 
-description: "Takumi Runbook Benchmarks — Deterministic"
+description: "Takumi Runbook Benchmarks (command checks)"
 
 providers:
   - id: exec:bash run-scenario.sh new-project
@@ -48,7 +37,7 @@ prompts:
   - "{{scenario}}"
 
 tests:
-  # ─── New Project (getting-started.md) ───────────────────────────────────────
+  # New Project (getting-started.md)
 
   - description: "new-project: all steps pass"
     vars:
@@ -100,7 +89,7 @@ tests:
       - type: regex
         value: "(cached|PASS)"
 
-  # ─── Onboard Go Monorepo (onboarding-existing-project.md) ──────────────────
+  # Onboard Go Monorepo (onboarding-existing-project.md)
 
   - description: "onboard-golang: all steps pass"
     vars:
@@ -152,7 +141,7 @@ tests:
       - type: regex
         value: "(cached|PASS)"
 
-  # ─── Onboard Python Monorepo (onboarding-existing-project.md) ──────────────
+  # Onboard Python Monorepo (onboarding-existing-project.md)
 
   - description: "onboard-python: all steps pass"
     vars:
@@ -206,7 +195,7 @@ tests:
       - type: regex
         value: "(cached|PASS)"
 
-  # ─── Agent Discovery (cold start, no Takumi config) ─────────────────────────
+  # Agent Discovery (cold start, no Takumi config)
 
   - description: "agent-discovery: all steps pass"
     vars:
@@ -274,7 +263,7 @@ tests:
       - type: contains
         value: "cascade"
 
-  # ─── Agent Setup (all supported agents) ──────────────────────────────────────
+  # Agent Setup (all supported agents)
 
   - description: "agent-setup: all steps pass"
     vars:
@@ -328,7 +317,7 @@ tests:
       - type: contains
         value: "Original content preserved"
 
-  # ─── Mid-Session Workflows ─────────────────────────────────────────────────────
+  # Mid-Session Workflows
 
   - description: "mid-session: all steps pass"
     vars:
@@ -422,7 +411,7 @@ tests:
       - type: contains
         value: "all 4 packages"
 
-  # ─── Cross-scenario: documentation is language-agnostic ─────────────────────
+  # Cross-scenario: documentation is language-agnostic
 
   - description: "both onboard scenarios produce valid workspace status"
     vars:

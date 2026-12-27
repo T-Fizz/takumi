@@ -33,8 +33,14 @@ func runCheckout(cmd *cobra.Command, args []string) error {
 	ws := requireWorkspace()
 
 	cloneURL := args[0]
-	branch, _ := cmd.Flags().GetString("branch")
-	pathFlag, _ := cmd.Flags().GetString("path")
+	branch, err := cmd.Flags().GetString("branch")
+	if err != nil {
+		return fmt.Errorf("reading --branch: %w", err)
+	}
+	pathFlag, err := cmd.Flags().GetString("path")
+	if err != nil {
+		return fmt.Errorf("reading --path: %w", err)
+	}
 
 	// Determine clone target directory
 	var cloneDir string
@@ -46,6 +52,11 @@ func runCheckout(cmd *cobra.Command, args []string) error {
 	} else {
 		repoName := repoNameFromURL(cloneURL)
 		cloneDir = filepath.Join(ws.Root, repoName)
+	}
+
+	relPath, err := filepath.Rel(ws.Root, cloneDir)
+	if err != nil {
+		return fmt.Errorf("determining checkout path: %w", err)
 	}
 
 	// Check if directory already exists
@@ -100,7 +111,6 @@ func runCheckout(cmd *cobra.Command, args []string) error {
 	}
 
 	// Register in workspace sources
-	relPath, _ := filepath.Rel(ws.Root, cloneDir)
 	sourceName := repoNameFromURL(cloneURL)
 
 	if ws.Config.Workspace.Sources == nil {

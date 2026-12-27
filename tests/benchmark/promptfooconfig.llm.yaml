@@ -1,18 +1,6 @@
-# Takumi Runbook Benchmarks — LLM-Graded Evaluation
-#
-# Has an LLM evaluate whether the documentation runbooks produce a successful,
-# well-structured workspace setup. Grades both the documentation accuracy and
-# the resulting workspace quality.
-#
-# Usage:
-#   cd tests/benchmark
-#   ANTHROPIC_API_KEY=sk-... TAKUMI_BIN=../../build/takumi \
-#     npx --yes promptfoo@latest eval -c promptfooconfig.llm.yaml --no-cache
-#
-# Or from repo root:
-#   make benchmark-llm
+# make benchmark-llm sends scenario output to a paid grading model.
 
-description: "Takumi Runbook Benchmarks — LLM Quality Evaluation"
+description: "Takumi Runbook Benchmarks (LLM evaluation)"
 
 defaultTest:
   options:
@@ -43,7 +31,7 @@ prompts:
   - "{{scenario}}"
 
 tests:
-  # ─── New Project: documentation accuracy ────────────────────────────────────
+  # New Project: documentation accuracy
 
   - description: "new-project: getting-started guide produces a working project"
     vars:
@@ -86,13 +74,11 @@ tests:
           3. Would a developer unfamiliar with Takumi be able to follow along
              without getting stuck?
 
-          Note: the benchmark script had to create Go source files and a go.mod
-          before build commands would work. If the guide doesn't mention this
-          prerequisite, that's a documentation gap worth noting — but it's expected
-          since the guide can't know what language the user chose. This should NOT
-          cause a failure. Rate as PASS if the Takumi-specific steps all worked correctly.
+          The script supplies a Go module and source files. Mention any
+          missing prerequisites in the guide. Rate PASS if all Takumi
+          steps worked with those files.
 
-  # ─── Onboard Go: documentation accuracy for real projects ──────────────────
+  # Onboard Go: documentation accuracy for real projects
 
   - description: "onboard-golang: guide works for a real Go monorepo"
     vars:
@@ -141,7 +127,7 @@ tests:
           should execute internal first, then both command packages concurrently.
           Rate PASS if the dependency resolution is correct.
 
-  # ─── Onboard Python: language-agnostic verification ─────────────────────────
+  # Onboard Python: language-agnostic verification
 
   - description: "onboard-python: guide works for a real Python monorepo"
     vars:
@@ -154,10 +140,6 @@ tests:
           using Takumi's onboarding guide. The project has: libs/greeter (shared lib),
           apps/mycli (CLI app), and apps/server (web server that depends on greeter).
 
-          Takumi is advertised as "language-agnostic" — it runs shell commands and
-          manages dependencies without knowing the language. This test verifies that
-          the documentation works for Python just as well as for Go.
-
           Evaluate:
           1. Did `takumi init` work in the Python project directory?
           2. Were package configs created successfully for Python components?
@@ -166,8 +148,7 @@ tests:
           5. Did `takumi build` execute Python commands in the right order?
           6. Did caching work for Python packages?
 
-          Rate PASS if the language-agnostic claim holds — all steps should work
-          regardless of the project being Python instead of Go.
+          Rate PASS if all steps work in the Python project.
 
   - description: "onboard-python: documentation doesn't assume Go"
     vars:
@@ -188,12 +169,10 @@ tests:
           3. Would the documentation benefit from multi-language examples?
 
           This is an evaluation of documentation quality, not tool functionality.
-          Rate PASS if the Python adaptation worked smoothly — meaning the guide's
-          structure was general enough to follow for any language. Minor friction
-          (having to mentally translate Go examples) is acceptable; actual blockers
-          or misleading instructions are not.
+          Translating Go commands to Python is acceptable. Fail if the
+          instructions block setup or give misleading advice.
 
-  # ─── Agent Discovery: cold start experience ─────────────────────────────────
+  # Agent Discovery: cold start experience
 
   - description: "agent-discovery: agent can bootstrap from zero Takumi knowledge"
     vars:
@@ -211,7 +190,7 @@ tests:
              guidance to know what to do next (should mention `takumi init`)
           2. After init, the generated TAKUMI.md contains a COMPLETE command
              reference (build, test, affected, graph, validate, review,
-             env setup, init — all key commands)
+             env setup and init)
           3. The agent can set up per-package configs for a polyglot project
           4. All Takumi operations work (validate, graph, build, test, affected)
           5. Caching works without any extra configuration
@@ -268,7 +247,7 @@ tests:
           receives the discovery message in Step 2 should be able to complete
           all remaining steps without additional user guidance.
 
-  # ─── Cross-scenario: consistency ────────────────────────────────────────────
+  # Cross-scenario: consistency
 
   - description: "all scenarios: consistent output format across languages"
     vars:
@@ -285,9 +264,7 @@ tests:
           3. `takumi build` output shows each package being built with status
           4. `takumi status` provides a complete dashboard
 
-          The output format should be professional and parseable — an AI agent
-          reading this output should be able to extract the workspace state.
-          Rate PASS if the CLI output is clean and informative.
+          Rate PASS if the reader can determine the workspace state from the output.
 
   - description: "all scenarios: summary shows no failures"
     vars:

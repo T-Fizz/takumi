@@ -61,7 +61,7 @@ class TestPlanner(unittest.TestCase):
     def test_unrecognized_snapshot(self):
         r.git("tag", "-d", "v1.0.3")
         copy = self.commit("Release v1.0.3")
-        tip = self.commit("feat: add pipelines")
+        tip = self.commit("feat: add pipelines (v1.1.0)")
         with self.assertRaises(ValueError):
             r.plan(None, tip)
         with self.assertRaises(ValueError):
@@ -69,14 +69,14 @@ class TestPlanner(unittest.TestCase):
 
     def test_tagless_rewrite(self):
         r.git("tag", "-d", "v1.0.3")
-        tip = self.commit("feat: add pipelines")
+        tip = self.commit("feat: add pipelines (v1.1.0)")
         with patch.object(r, "REWRITTEN_CUTOVER", self.base):
             self.assertEqual(r.plan(None, self.base), [])
             row, = r.plan(None, tip)
             self.assertEqual((row["target"], row["next"]), (tip, "v1.1.0"))
             self.assertEqual(r.git("tag"), "")
             r.git("tag", "v1.1.0", tip)
-            later = self.commit("fix: repair cache")
+            later = self.commit("fix: repair cache (v1.1.1)")
             self.assertEqual([item["next"] for item in r.plan(None, later)],
                              ["v1.1.0", "v1.1.1"])
             self.assertEqual(r.plan(tip, later)[0]["next"], "v1.1.1")
@@ -84,7 +84,7 @@ class TestPlanner(unittest.TestCase):
     def test_rewrite_with_historical_tags(self):
         r.git("switch", "--orphan", "rewritten")
         rewritten = self.commit("Release v1.0.3")
-        tip = self.commit("feat: add pipelines")
+        tip = self.commit("feat: add pipelines (v1.1.0)")
         with patch.object(r, "REWRITTEN_CUTOVER", rewritten):
             with self.assertRaisesRegex(ValueError, "conflicting historical tag"):
                 r.plan(None, tip)
@@ -93,6 +93,27 @@ class TestPlanner(unittest.TestCase):
                 r.git("tag", "v1.0.4", rewritten)
                 with self.assertRaisesRegex(ValueError, "unexpected version"):
                     r.plan(None, tip)
+
+    def test_release_pr(self):
+        title = "fix(cache): preserve paths (v1.0.4)"
+        tip = self.commit(title)
+        with patch.object(r, "REWRITTEN_CUTOVER", self.base):
+            self.assertEqual(r.check_release_pr(self.base, tip, title, ""), "v1.0.4")
+            for other, body in [(title + " edited", ""), (title, "BREAKING CHANGE: new CLI")]:
+                with self.assertRaises(ValueError):
+                    r.check_release_pr(self.base, tip, other, body)
+            extra = self.commit("feat: add status (v1.1.0)")
+            with self.assertRaisesRegex(ValueError, "one commit"):
+                r.check_release_pr(self.base, extra, "feat: add status (v1.1.0)", "")
+
+    def test_release_subject(self):
+        with patch.object(r, "REWRITTEN_CUTOVER", self.base):
+            for title in ("feat: add graph", "feat: add graph (v1.0.4)", "docs: guide (v1.0.4)"):
+                with self.subTest(title=title), self.assertRaises(ValueError):
+                    r.plan(None, self.commit(title))
+                r.git("switch", "--quiet", "--detach", self.base)
+            tip = self.commit("feat: add graph (v1.1.0) (#17)")
+            self.assertEqual(r.plan(None, tip)[0]["next"], "v1.1.0")
 
     def test_bumps(self):
         for title,expected in [("docs: explain",None),("fix: broken","v1.0.4"),("feat(ui): color","v1.1.0"),

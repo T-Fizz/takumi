@@ -1,6 +1,6 @@
 ## takumi benchmark
 
-Explain the offline benchmark checks and manual pilot
+Show how to run the offline benchmark checks
 
 ```
 takumi benchmark [flags]
@@ -14,5 +14,5 @@ takumi benchmark [flags]
 
 ### SEE ALSO
 
-* [takumi](takumi.md)	 - Takumi (匠) — AI-aware, language-agnostic package builder
-* [takumi benchmark iterate](takumi_benchmark_iterate.md)	 - Explain the migration from the retired iterative benchmark
+* [takumi](takumi.md)	 - Run project commands in dependency order
+* [takumi benchmark iterate](takumi_benchmark_iterate.md)	 - Show the replacement for the old benchmark runner

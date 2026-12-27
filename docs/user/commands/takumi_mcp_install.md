@@ -4,7 +4,7 @@ Register Takumi as a global MCP server for AI agents
 
 ### Synopsis
 
-Register a global stdio server. Default retains the historical ~/.claude/claude_desktop_config.json location. Select an explicit client for new installations.
+Choose a client with --agent and preview the change with --dry-run. Without --agent, Takumi writes to ~/.claude/claude_desktop_config.json.
 
 ```
 takumi mcp install [flags]

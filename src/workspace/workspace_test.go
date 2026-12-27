@@ -206,7 +206,7 @@ func TestScanPackages_SkipsInaccessibleDir(t *testing.T) {
 	require.NoError(t, os.Mkdir(goodDir, 0755))
 	writePkgYAML(t, goodDir, "good")
 
-	// Inaccessible directory — walk callback gets err != nil
+	// Force a directory read error in the walk callback.
 	badDir := filepath.Join(root, "noperm")
 	require.NoError(t, os.Mkdir(badDir, 0000))
 	t.Cleanup(func() { os.Chmod(badDir, 0755) })

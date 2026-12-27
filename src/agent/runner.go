@@ -57,7 +57,6 @@ func Run(ctx context.Context, pc *ProviderConfig, cfg *Config, userMessage strin
 
 		messages = append(messages, resp.assistantMessage)
 
-		// No tool calls — agent finished naturally
 		if resp.done || len(resp.toolCalls) == 0 {
 			return &Result{Output: resp.text, Turns: turn + 1}, nil
 		}
