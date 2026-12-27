@@ -79,10 +79,20 @@ def releases(commits, *, include_cutover=False):
     return {sha:found[sha] for sha in ordered}
 
 
+def check_subject(title, tag):
+    if not tag:
+        raise ValueError("Keep maintenance changes on dev until a release is ready")
+    # GitHub may append the PR number to the squash subject.
+    subject = re.sub(r" \(#[0-9]+\)$", "", title)
+    if not subject.endswith(f" ({tag})"):
+        raise ValueError(f"End the release title with ({tag})")
+
+
 def plan(base, tip):
     commits = chain(tip)
+    rewritten = REWRITTEN_CUTOVER in commits
     if base is None:
-        base = REWRITTEN_CUTOVER if REWRITTEN_CUTOVER in commits else ORIGINAL_CUTOVER
+        base = REWRITTEN_CUTOVER if rewritten else ORIGINAL_CUTOVER
     if base not in commits:
         raise ValueError("checkpoint outside first parent")
     history = releases(commits, include_cutover=True)
@@ -98,6 +108,8 @@ def plan(base, tip):
         title = git("show","-s","--format=%s",sha)
         reason = bump(title,git("show","-s","--format=%b",sha))
         tag = None if reason=="skip" else advance(previous,reason)
+        if rewritten:
+            check_subject(title, tag)
         if history.get(sha) and history[sha]!=tag:
             raise ValueError("unexpected stable tag on "+sha)
         if tag in tags and history.get(sha)!=tag:
@@ -106,6 +118,19 @@ def plan(base, tip):
         rows.append(dict(previous=previous,target=sha,reason=reason,next=tag,pending=state))
         previous = tag or previous
     return rows
+
+
+def check_release_pr(base, head, title, body):
+    if git("show", "-s", "--format=%P", head) != base:
+        raise ValueError("Squash the release branch into one commit on the latest main")
+    if git("show", "-s", "--format=%s", head) != title:
+        raise ValueError("Use the release commit subject as the PR title")
+    row = plan(None, head)[-1]
+    if bump(title, body) != row["reason"]:
+        raise ValueError("PR and commit must agree on breaking changes")
+    if row["pending"] != "create-tag":
+        raise ValueError("Expected a new release version")
+    return row["next"]
 
 
 def reconcile(rows, remote):
@@ -131,7 +156,10 @@ def reconcile(rows, remote):
 
 
 if __name__=="__main__":
-    if sys.argv[1:]==["title"]:
+    if sys.argv[1:] == ["release-pr"]:
+        print(check_release_pr(os.environ["PR_BASE"], os.environ["PR_HEAD"],
+                               os.environ["PR_TITLE"], os.environ.get("PR_BODY", "")))
+    elif sys.argv[1:]==["title"]:
         print(bump(os.environ["PR_TITLE"],os.environ.get("PR_BODY","")))
     else:
         base = os.environ.get("CUTOVER")
@@ -148,4 +176,4 @@ if __name__=="__main__":
         elif sys.argv[1:] in ([],["plan"]):
             print(json.dumps(plan(base,tip),indent=2))
         else:
-            sys.exit("expected title, plan or publish")
+            sys.exit("expected title, release-pr, plan or publish")

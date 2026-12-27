@@ -3,9 +3,9 @@
 Keep one commit per release on `main`. Collect work on `dev`, including docs, CI changes and fixes. Open a release PR only when the batch is ready to ship.
 
 1. Start a fresh release branch from the latest `origin/main`. Squash the reviewed changes from `dev` into one commit. Include the PR links, contributor credits and any breaking change footer.
-2. Choose a title for the largest version bump in the batch. For example, use `feat: add workspace pipelines` for a feature bundled with bug fixes. Hold maintenance-only batches on `dev` for the next release.
+2. Choose a title for the largest version bump in the batch. End the commit subject with the planned version, for example `feat: add workspace pipelines (v1.1.0)`. Hold maintenance-only batches on `dev` for the next release.
 3. Run `sh scripts/release.sh` with full history and tags. Check that the JSON plan proposes exactly one new version for the release commit. Stop if it proposes a backfill or skips the batch.
-4. Review the release PR against `main`, run the checks and squash once. Preserve the title and contributor trailers. Confirm the final SHA and version before publication. Retry a failed publication on the same SHA.
+4. Use the commit subject as the PR title. The `release-version` check requires one commit based on the latest `main` and compares the version with the release plan. A breaking change must appear in both the PR and the commit. Review the PR and squash once. Preserve the title and contributor trailers. Confirm the final SHA and version before publication. Retry a failed publication on the same SHA.
 5. Start the next batch from the released commit. Carry over any pending changes separately.
 
 | Squash title | Effect |
@@ -15,6 +15,8 @@ Keep one commit per release on `main`. Collect work on `dev`, including docs, CI
 | fix: preserve spaces, perf, refactor, revert | Patch |
 | docs, test, ci, chore, style, build, benchmark | Keep on dev until the next release |
 | Other title or merge commit | Stop for review |
+
+Keep the version in parentheses when editing the squash message. GitHub may append a PR number. The planner checks the final subject again before publication. Each release tag points to the merged SHA after CI and approval.
 
 The planner selects a baseline from the first-parent history. On the original branch it uses the last stable tag through `2cca91b`. On the rewritten branch it recognizes the exact `v1.0.3` snapshot at `ea7b7215cc282104754fffcb99a5ac12782a04c3`. That commit has the same tree as the published release. The historical tags keep their original targets.
 
