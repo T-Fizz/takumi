@@ -9,7 +9,7 @@ import (
 
 // --- Colors ---
 
-// Takumi brand palette — warm, craftsman-inspired tones.
+// Terminal colors.
 var (
 	ColorPrimary   = lipgloss.Color("#E8A87C") // warm amber
 	ColorSecondary = lipgloss.Color("#95DAC1") // sage green

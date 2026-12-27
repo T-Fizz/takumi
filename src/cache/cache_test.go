@@ -129,7 +129,6 @@ func TestComputeKey_IgnoresGitDir(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644))
 	k1, _, err := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
 	require.NoError(t, err)
-	// Remove .git and compare — should be the same since .git is always skipped
 	require.NoError(t, os.RemoveAll(gitDir))
 	k2, _, err := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
 	require.NoError(t, err)
@@ -286,7 +285,6 @@ func TestHashDirectory_SkipsTakumiDir(t *testing.T) {
 	n1, err := hashDirectory(&buf1, dir, nil)
 	require.NoError(t, err)
 
-	// Remove .takumi and hash again — should be the same
 	require.NoError(t, os.RemoveAll(takumiDir))
 	var buf2 strings.Builder
 	n2, err := hashDirectory(&buf2, dir, nil)

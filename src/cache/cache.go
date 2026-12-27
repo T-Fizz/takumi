@@ -1,7 +1,4 @@
-// Package cache provides content-addressed build caching for Takumi.
-// Cache keys are SHA-256 digests of source files, config, phase name,
-// and dependency cache keys. Keys are computed in topological order
-// so that dependency changes cascade automatically.
+// Package cache hashes workspace and package inputs and stores successful phase keys.
 package cache
 
 import (

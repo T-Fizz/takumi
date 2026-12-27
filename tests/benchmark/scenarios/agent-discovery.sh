@@ -1,12 +1,5 @@
 #!/bin/bash
-# agent-discovery.sh — Benchmark: Agent discovers Takumi in existing project
-#
-# Simulates a real scenario: a developer has an existing polyglot project
-# (Go backend + JS frontend) with NO Takumi setup. They install Takumi,
-# register the MCP server, and an agent discovers it via takumi_status,
-# then sets up the workspace and uses Takumi for all build/test operations.
-#
-# This tests the cold-start discovery flow that every new user hits.
+# Initialize an existing Go and JavaScript project and check the generated guide.
 
 set -uo pipefail
 
@@ -41,7 +34,7 @@ trap cleanup EXIT
 echo "=== SCENARIO: Agent Discovery (existing project, no Takumi setup) ==="
 echo "Working directory: $WORKDIR"
 
-# ─── Step 1: Create existing project WITHOUT Takumi ──────────────────────────
+# Step 1: Create existing project WITHOUT Takumi
 step 1 "Set up existing polyglot project (Go backend + JS frontend, no Takumi)"
 cd "$WORKDIR"
 mkdir -p backend frontend
@@ -83,14 +76,13 @@ git add -A && git commit -m "initial project" -q 2>&1
 if [[ -f backend/main.go && -f frontend/index.js ]]; then
     echo "  Go backend: backend/main.go, backend/go.mod"
     echo "  JS frontend: frontend/index.js, frontend/package.json"
-    echo "  No takumi.yaml, no .takumi/ — project has no Takumi awareness"
+    echo "  No takumi.yaml or .takumi/ found"
     pass
 else
     fail "project setup failed"
 fi
 
-# ─── Step 2: Agent calls takumi status — gets discovery message ──────────────
-step 2 "Agent calls takumi status in bare project — gets discovery guidance"
+step 2 "Check setup instructions from takumi status"
 echo "$ takumi status (outside workspace)"
 OUTPUT=$("$TAKUMI_BIN" status 2>&1) || true
 echo "$OUTPUT"
@@ -99,10 +91,10 @@ if echo "$OUTPUT" | grep -q "takumi init"; then
     echo "  Agent learns: needs to run takumi init"
     pass
 else
-    fail "no discovery message — agent has no guidance"
+    fail "missing setup instructions"
 fi
 
-# ─── Step 3: Agent runs takumi init ──────────────────────────────────────────
+# Step 3: Agent runs takumi init
 step 3 "Agent runs takumi init to set up workspace"
 echo "$ takumi init --agent claude"
 if "$TAKUMI_BIN" init --agent claude 2>&1; then
@@ -111,7 +103,7 @@ else
     fail "init failed"
 fi
 
-# ─── Step 4: Verify workspace created ────────────────────────────────────────
+# Step 4: Verify workspace created
 step 4 "Verify workspace files exist after init"
 MISSING=""
 for f in takumi.yaml takumi-pkg.yaml .takumi/TAKUMI.md CLAUDE.md; do
@@ -128,8 +120,7 @@ else
     fail "missing:$MISSING"
 fi
 
-# ─── Step 5: Agent reads TAKUMI.md — finds complete instructions ─────────────
-step 5 "Agent reads TAKUMI.md — should contain full command reference"
+step 5 "Check the commands in TAKUMI.md"
 echo "$ cat .takumi/TAKUMI.md (checking for key instructions)"
 CONTENT=$(cat .takumi/TAKUMI.md)
 FOUND_ALL=true
@@ -147,7 +138,7 @@ else
     fail "TAKUMI.md missing key instructions"
 fi
 
-# ─── Step 6: Agent sets up per-package configs ───────────────────────────────
+# Step 6: Agent sets up per-package configs
 step 6 "Agent creates takumi-pkg.yaml for each package"
 
 # Remove the root-level one that init created and make per-package configs
@@ -183,7 +174,7 @@ phases:
     commands:
       - echo "npm test"
 ai:
-  description: "JavaScript frontend app — depends on backend API"
+  description: "JavaScript client for the backend API"
 EOF
 
 if [[ -f backend/takumi-pkg.yaml && -f frontend/takumi-pkg.yaml ]]; then
@@ -207,7 +198,7 @@ EOF
 # Commit configs so caching has a clean baseline
 git add -A && git commit -m "add takumi configs" -q 2>&1
 
-# ─── Step 7: Agent validates config ──────────────────────────────────────────
+# Step 7: Agent validates config
 step 7 "Agent validates workspace config (following operator instructions)"
 echo "$ takumi validate"
 if "$TAKUMI_BIN" validate 2>&1; then
@@ -216,7 +207,7 @@ else
     fail "validation failed"
 fi
 
-# ─── Step 8: Agent checks dependency graph ───────────────────────────────────
+# Step 8: Agent checks dependency graph
 step 8 "Agent checks dependency graph"
 echo "$ takumi graph"
 OUTPUT=$("$TAKUMI_BIN" graph 2>&1)
@@ -228,8 +219,7 @@ else
     fail "graph doesn't show 2 packages"
 fi
 
-# ─── Step 9: Agent checks status — now sees workspace ───────────────────────
-step 9 "Agent checks status — workspace is fully set up"
+step 9 "Check the initialized workspace"
 echo "$ takumi status"
 OUTPUT=$("$TAKUMI_BIN" status 2>&1)
 echo "$OUTPUT"
@@ -239,7 +229,7 @@ else
     fail "status doesn't show both packages"
 fi
 
-# ─── Step 10: Agent builds ───────────────────────────────────────────────────
+# Step 10: Agent builds
 step 10 "Agent builds with takumi (not go build / npm run build)"
 echo "$ takumi build"
 OUTPUT=$("$TAKUMI_BIN" build 2>&1)
@@ -251,7 +241,7 @@ else
     fail "build didn't pass both packages"
 fi
 
-# ─── Step 11: Agent tests ────────────────────────────────────────────────────
+# Step 11: Agent tests
 step 11 "Agent tests with takumi (not go test / npm test)"
 echo "$ takumi test"
 OUTPUT=$("$TAKUMI_BIN" test 2>&1)
@@ -263,23 +253,22 @@ else
     fail "test didn't pass both packages"
 fi
 
-# ─── Step 12: Agent rebuilds — caching works ─────────────────────────────────
-step 12 "Rebuild — caching should work without any extra setup"
+step 12 "Check cache hits on the second build"
 echo "$ takumi build (second run)"
 OUTPUT=$("$TAKUMI_BIN" build 2>&1)
 echo "$OUTPUT"
 if echo "$OUTPUT" | grep -q "cached"; then
-    echo "  Caching works — no unnecessary rebuilds"
+    echo "  No packages rebuilt"
     pass
 else
     fail "caching not working"
 fi
 
-# ─── Step 13: Agent modifies source, checks affected ─────────────────────────
+# Step 13: Agent modifies source, checks affected
 step 13 "Modify backend, check affected packages"
 echo "package main" > backend/main.go
 echo "func main() {}" >> backend/main.go
-# Don't commit — affected detects uncommitted changes vs HEAD
+# Leave the changes uncommitted so git diff HEAD includes them.
 
 echo "$ takumi affected"
 OUTPUT=$("$TAKUMI_BIN" affected 2>&1)
@@ -291,7 +280,7 @@ else
     fail "affected doesn't show cascade"
 fi
 
-# ─── Step 14: Scoped build ───────────────────────────────────────────────────
+# Step 14: Scoped build
 step 14 "Build only affected packages (following operator workflow)"
 echo "$ takumi build --affected"
 OUTPUT=$("$TAKUMI_BIN" build --affected 2>&1)
@@ -302,7 +291,7 @@ else
     fail "affected build failed"
 fi
 
-# ─── Summary ─────────────────────────────────────────────────────────────────
+# Summary
 echo ""
 echo "=== SUMMARY ==="
 echo "Passed: $PASS / $TOTAL"

@@ -1,11 +1,11 @@
 ## takumi release
 
-Run release phase for packages
+Run the release phase defined in this workspace
 
 ### Synopsis
 
-Run the release phase for one or more packages.
-If no packages are specified, runs for all packages that define it.
+This command comes from a release phase in takumi-pkg.yaml.
+Without package names, it runs in every package that defines the phase.
 
 ```
 takumi release [packages...] [-- arguments...] [flags]
@@ -14,13 +14,13 @@ takumi release [packages...] [-- arguments...] [flags]
 ### Options
 
 ```
-      --affected   Only run for packages affected by changes
-      --dry-run    Show execution plan without running anything
+      --affected   Run only changed packages and their dependents
+      --dry-run    Show the plan without running commands
   -h, --help       help for release
-      --no-cache   Skip cache and force execution
+      --no-cache   Run without reading or writing the cache
       --verbose    Stream complete command output
 ```
 
 ### SEE ALSO
 
-* [takumi](takumi.md)	 - Takumi (匠) — AI-aware, language-agnostic package builder
+* [takumi](takumi.md)	 - Run project commands in dependency order

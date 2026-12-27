@@ -76,7 +76,7 @@ func validatePhaseTool(pkg, phase string, cfg *config.Phase) error {
 	return nil
 }
 
-// Bind the package and phase at registration. The caller can only bypass the cache.
+// Bind the package and phase at registration so callers cannot change the command.
 func phaseHandler(ws *workspace.Info, pkg, phase string) server.ToolHandlerFunc {
 	return func(_ context.Context, req gomcp.CallToolRequest) (*gomcp.CallToolResult, error) {
 		noCache, err := parseNoCache(req)
@@ -109,8 +109,7 @@ func phaseHandler(ws *workspace.Info, pkg, phase string) server.ToolHandlerFunc 
 		if len(results) != 1 {
 			return gomcp.NewToolResultError(fmt.Sprintf("expected one result for %s in %s, got %d", phase, pkg, len(results))), nil
 		}
-		result := results[0]
-		return phaseResult(result, err), nil
+		return phaseResult(results[0], err), nil
 	}
 }
 

@@ -264,7 +264,6 @@ func TestValidateVersionSet_EmptyPackages(t *testing.T) {
 }
 
 func TestValidateVersionSet_EmptyStrategy(t *testing.T) {
-	// No strategy set — the strategy check should be skipped entirely
 	cfg := &VersionSetConfig{
 		VersionSet: VersionSet{
 			Name:     "release",
@@ -294,7 +293,7 @@ func TestValidateVersionSet_EmptyName(t *testing.T) {
 
 func TestFinding_String(t *testing.T) {
 	f := Finding{Severity: SeverityError, Field: "workspace.name", Message: "must not be empty"}
-	assert.Equal(t, "error: workspace.name — must not be empty", f.String())
+	assert.Equal(t, "error: workspace.name: must not be empty", f.String())
 
 	f2 := Finding{Severity: SeverityWarning, Message: "something"}
 	assert.Equal(t, "warning: something", f2.String())

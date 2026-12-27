@@ -15,8 +15,6 @@ func newOpenAIForTest() *openaiProvider {
 	}
 }
 
-// TestOpenAIChat_ParsesTextResponse verifies a text response with no tool calls
-// becomes resp.text with done=true (no tool calls -> done).
 func TestOpenAIChat_ParsesTextResponse(t *testing.T) {
 	withMockHTTP(t, []byte(`{
 		"choices": [{
@@ -32,8 +30,6 @@ func TestOpenAIChat_ParsesTextResponse(t *testing.T) {
 	assert.Empty(t, resp.toolCalls)
 }
 
-// TestOpenAIChat_ParsesToolCalls verifies tool_calls in the message become
-// toolCall entries with arguments JSON-decoded into the input map.
 func TestOpenAIChat_ParsesToolCalls(t *testing.T) {
 	withMockHTTP(t, []byte(`{
 		"choices": [{
@@ -57,8 +53,6 @@ func TestOpenAIChat_ParsesToolCalls(t *testing.T) {
 	assert.Equal(t, map[string]any{"path": "/tmp/x"}, resp.toolCalls[0].input)
 }
 
-// TestOpenAIChat_APIError_SurfacesMessage verifies the error JSON from the API
-// is parsed and bubbled up with the message.
 func TestOpenAIChat_APIError_SurfacesMessage(t *testing.T) {
 	withMockHTTP(t, []byte(`{"error": {"message": "rate limit exceeded"}}`))
 
@@ -67,8 +61,6 @@ func TestOpenAIChat_APIError_SurfacesMessage(t *testing.T) {
 	assert.Contains(t, err.Error(), "rate limit exceeded")
 }
 
-// TestOpenAIChat_NoChoices_ReturnsError verifies an empty choices array
-// is treated as an explicit error, not as a successful empty response.
 func TestOpenAIChat_NoChoices_ReturnsError(t *testing.T) {
 	withMockHTTP(t, []byte(`{"choices": []}`))
 
@@ -77,8 +69,6 @@ func TestOpenAIChat_NoChoices_ReturnsError(t *testing.T) {
 	assert.Contains(t, err.Error(), "no choices")
 }
 
-// TestOpenAIChat_MalformedJSON_ReturnsParseError verifies invalid JSON is
-// reported as a parse error.
 func TestOpenAIChat_MalformedJSON_ReturnsParseError(t *testing.T) {
 	withMockHTTP(t, []byte(`not json`))
 
@@ -87,7 +77,6 @@ func TestOpenAIChat_MalformedJSON_ReturnsParseError(t *testing.T) {
 	assert.Contains(t, err.Error(), "parsing response")
 }
 
-// TestOpenAIChat_SendsBearerTokenAndModel verifies auth header and model.
 func TestOpenAIChat_SendsBearerTokenAndModel(t *testing.T) {
 	calls := withMockHTTP(t, []byte(`{
 		"choices": [{"message": {"content": "x"}, "finish_reason": "stop"}]
@@ -103,8 +92,6 @@ func TestOpenAIChat_SendsBearerTokenAndModel(t *testing.T) {
 	assert.Equal(t, "gpt-test", body["model"])
 }
 
-// TestOpenAIChat_AssistantMessageRoundtrip verifies the assistant message
-// captured for history includes content (when present) and tool_calls.
 func TestOpenAIChat_AssistantMessageRoundtrip(t *testing.T) {
 	withMockHTTP(t, []byte(`{
 		"choices": [{

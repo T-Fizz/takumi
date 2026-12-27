@@ -1,5 +1,4 @@
-// Package mcp provides a Model Context Protocol server that exposes
-// takumi workspace operations as tools for AI agents.
+// Package mcp serves workspace tools and resources over the Model Context Protocol.
 package mcp
 
 import (

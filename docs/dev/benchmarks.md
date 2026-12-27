@@ -1,6 +1,8 @@
-# Benchmark status
+# Benchmarks
 
-**Correction.** The v1.0.3 release had zero usable comparisons. Provider credit errors invalidated the run. The original release data is preserved. Earlier unvalidated tables are withdrawn. Token and time savings are unknown.
+The v1.0.3 run produced no usable comparisons because the provider rejected requests for insufficient credit. The earlier results cannot establish token or time savings.
+
+## Offline checks
 
 Run offline tests from the repository root with Python 3.11+.
 
@@ -17,10 +19,25 @@ docker build -t takumi-pilot-rehearsal:local -f tests/benchmark/perf/Dockerfile 
 python3 -B tests/benchmark/perf/rehearse.py
 ```
 
-The manual pilot requires a reviewed stable release on main, the protected benchmark-approval environment and its own key. Start with one model and one repetition after cost approval. Each model has 25 synthetic cases (five tasks across Go, Python, TypeScript, Rust and Java), four arms and rotating order. These small tasks measure file discovery, edits and package selection. Grading compares exact fixture contents and build markers. The source snippets are data, so these results cannot establish compiler performance. Each turn produces a shell action or a final answer. D can request a stdio tool call. Setup is timed separately. Every session starts cold. Repeat trials use fresh containers. Warm-cache measurements require a separate experiment.
+## What the benchmark measures
 
-A uses native commands, B adds hand-written instructions, C adds Takumi and its generated guide to the native workspace, D adds MCP to C. The primary comparison is B versus C among mutually correct trials. Positive percentages mean lower usage or elapsed time for C. Each pair contributes 100 × (B − C) / B. Review completion counts first. Use raw.json for anonymized observations. Only review proposal.md from a complete run. Check diagnostics.json on failure. Never publish synthetic tests as measurements.
+Each model gets five tasks in each of five languages (Go, Python, TypeScript, Rust and Java). The tasks cover file discovery, edits and package selection. The harness checks fixture contents and build markers. It does not measure compiler speed.
 
-Use standard, uncached Messages pricing only. The serial ledger reserves a full million input tokens plus 512 output tokens per call, then reconciles actual usage. No request retries. Before enabling a model, verify its context and [standard prices](https://platform.claude.com/docs/en/about-claude/pricing). Rates in the harness are micro-USD per token (Haiku 4.5 1/5, Sonnet 4.6 3/15, reviewed December 2026). Treat a budget stop as an incomplete experiment. Check the pilot environment has a reviewer and a dedicated provider limit before dispatch. Review all proposed updates in a PR.
+Each case runs in four configurations, in rotating order.
 
+| Group | Available tools and instructions |
+| --- | --- |
+| A | Native commands |
+| B | Native commands and handwritten instructions |
+| C | Native commands, Takumi and the generated workspace guide |
+| D | Group C with MCP tools |
 
+The main comparison uses cases where both B and C produced the correct result. For each pair, `100 × (B − C) / B` gives the percentage reduction in tokens or elapsed time. Each trial starts in a fresh container. Setup time is recorded separately.
+
+Check completion counts before interpreting results. See `raw.json` for individual trials and `diagnostics.json` for failures. Review `proposal.md` only after a complete run. Keep offline fixture results separate from provider measurements.
+
+## Paid runs
+
+Use a reviewed stable release, the protected `benchmark-approval` environment, a dedicated key and an approved spending limit. Start with one model and one repetition.
+
+Check the model’s context limit and [standard uncached prices](https://platform.claude.com/docs/en/about-claude/pricing) against the rates in the harness. The budget check reserves one million input tokens and 512 output tokens per call, then records actual usage. A run that stops at the budget limit is incomplete.

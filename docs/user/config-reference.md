@@ -1,6 +1,6 @@
 # Takumi Config Reference
 
-Auto-generated from config structures.
+Replace the placeholders with values for your workspace.
 
 ## takumi.yaml (Workspace Config)
 
@@ -17,7 +17,7 @@ workspace:
   version-set:
     file: <string>         # Path to takumi-versions.yaml
   settings:
-    parallel: <bool>       # Enable parallel builds (default: true)
+    parallel: <bool>       # Run independent packages in parallel
   ai:
     agent: <string>        # AI agent (claude, cursor, copilot, windsurf, cline, kiro, codex)
     instructions: <string> # Path to takumi-ai.yaml

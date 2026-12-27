@@ -1,6 +1,5 @@
 #!/bin/bash
-# run-skill.sh — promptfoo exec provider wrapper
-# Invokes a Takumi AI skill inside the fixture workspace and captures output.
+# Run a CLI command in the fixture workspace and capture its output.
 #
 # Usage: run-skill.sh <takumi-args...>
 # Environment: TAKUMI_BIN must point to the compiled binary.

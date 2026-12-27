@@ -1,12 +1,11 @@
 ## takumi docs check
 
-Validate that generated docs are up-to-date with source code
+Check generated documentation for changes
 
 ### Synopsis
 
-Run docs generation into a temp directory and compare against existing docs.
-Exits non-zero if any generated file differs from what's on disk.
-Use in CI or pre-commit hooks to catch doc drift.
+Compare the command reference, Go package reference and directory layout
+with the current source. Exit with an error if they differ.
 
 ```
 takumi docs check [flags]
@@ -20,4 +19,4 @@ takumi docs check [flags]
 
 ### SEE ALSO
 
-* [takumi docs](takumi_docs.md)	 - Auto-generated documentation
+* [takumi docs](takumi_docs.md)	 - Generate and check project documentation

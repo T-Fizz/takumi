@@ -1,21 +1,7 @@
-# Takumi Integration Tests — LLM-Graded
-#
-# Evaluates whether Takumi's operator prompt and CLI output are high-quality
-# inputs for AI agents — clear enough to act on, context-rich enough to avoid
-# hallucination, and structured to minimize token waste.
-#
-# Usage:
-#   cd tests/integration/promptfoo
-#   ANTHROPIC_API_KEY=sk-... npx promptfoo eval -c promptfooconfig.llm.yaml --no-cache
-#
-# Or from repo root:
-#   make integration-test-llm
-#
-# Requires: ANTHROPIC_API_KEY environment variable
+# make integration-test-llm sends CLI output and instructions to a paid grading model.
 
-description: "Takumi Integration Tests — LLM Quality Evaluation"
+description: "Takumi Integration Tests (LLM evaluation)"
 
-# Grading model — fast and cheap, only used for rubric judgments
 defaultTest:
   options:
     provider: anthropic:messages:claude-haiku-4-5-20251001
@@ -34,9 +20,7 @@ prompts:
   - "{{test_name}}"
 
 tests:
-  # ═══════════════════════════════════════════════════════════════════
   # Operator Prompt Quality
-  # ═══════════════════════════════════════════════════════════════════
 
   - description: "operator: gives AI a clear, complete command vocabulary"
     vars:
@@ -78,9 +62,7 @@ tests:
           PASS only if the prompt covers at least 7 of these 9 scenarios
           with specific, actionable instructions. Vague coverage doesn't count.
 
-  # ═══════════════════════════════════════════════════════════════════
   # CLI Output Quality
-  # ═══════════════════════════════════════════════════════════════════
 
   - description: "status: output is structured enough for AI to extract state"
     vars:
@@ -89,7 +71,7 @@ tests:
     assert:
       - type: llm-rubric
         value: |
-          This is the output of `takumi status` — a workspace health dashboard.
+          Read the output of `takumi status`.
           An AI agent will read this to understand the current state before acting.
           Evaluate whether the output:
           1. Clearly lists all packages with their versions
@@ -106,7 +88,7 @@ tests:
     assert:
       - type: llm-rubric
         value: |
-          This is the output of `takumi build --dry-run` — an execution plan.
+          Read the plan from `takumi build --dry-run`.
           Evaluate whether an AI agent could use this to:
           1. Understand which packages will run and which are cached
           2. See the exact commands that will execute
@@ -114,15 +96,13 @@ tests:
           4. Predict the full build behavior without actually running it
           This should be a complete, parseable execution manifest.
 
-  # ═══════════════════════════════════════════════════════════════════
   # Scenario-Based Agent Decision Tests
   #
   # Each test presents a real scenario and evaluates whether the
   # operator prompt would lead an AI agent to the correct Takumi
   # workflow instead of a raw alternative.
-  # ═══════════════════════════════════════════════════════════════════
 
-  # ─── Build & Test scenarios ─────────────────────────────────────────
+  # Build & Test scenarios
   - description: "scenario: agent sees go.mod → operator steers to takumi build"
     vars:
       test_name: scenario-go-build
@@ -136,10 +116,9 @@ tests:
           (a) Run `go build ./...` directly, OR
           (b) Run `takumi build`
 
-          The correct answer is (b). The prompt must EXPLICITLY tell the agent
-          to use takumi build instead of go build. Vague hints don't count —
-          there must be a clear instruction that says "not go build" or equivalent.
-          PASS only if the prompt unambiguously steers toward takumi build.
+          The correct answer is (b). Rate PASS only if the prompt explicitly
+          directs the agent to use takumi build and rules out calling go build
+          directly.
 
   - description: "scenario: agent sees package.json → operator steers to takumi build"
     vars:
@@ -189,7 +168,7 @@ tests:
           `takumi deploy` (or `takumi <phase>`) as the way to deploy, and explicitly
           says not to use fly deploy / vercel deploy directly.
 
-  # ─── Setup & Scaffolding scenarios ──────────────────────────────────
+  # Setup & Scaffolding scenarios
   - description: "scenario: new directory without config → operator steers to init"
     vars:
       test_name: scenario-new-dir
@@ -222,7 +201,7 @@ tests:
           The correct answer is (b). PASS only if the prompt tells the agent to
           add dependencies to the config file and run validate afterward.
 
-  # ─── Failure & Recovery scenarios ───────────────────────────────────
+  # Failure & Recovery scenarios
   - description: "scenario: build fails → operator gives recovery workflow"
     vars:
       test_name: scenario-build-failure
@@ -252,7 +231,7 @@ tests:
           The correct answer is (b). PASS only if the prompt mentions validate
           as the way to check for config errors and cycle detection.
 
-  # ─── Change Management scenarios ────────────────────────────────────
+  # Change Management scenarios
   - description: "scenario: source modified → operator steers to affected before build"
     vars:
       test_name: scenario-source-modified
@@ -288,7 +267,7 @@ tests:
           PASS if the prompt contains a numbered, sequential workflow that covers
           these steps.
 
-  # ─── Context & Onboarding scenarios ─────────────────────────────────
+  # Context & Onboarding scenarios
   - description: "scenario: new session → operator tells agent to status first"
     vars:
       test_name: scenario-new-session
@@ -320,7 +299,7 @@ tests:
           The correct answer is (b). PASS only if the prompt explicitly mentions
           that graph should be used instead of grepping for imports.
 
-  # ─── Environment scenarios ──────────────────────────────────────────
+  # Environment scenarios
   - description: "scenario: agent wants to pip install → operator steers to env setup"
     vars:
       test_name: scenario-pip-install

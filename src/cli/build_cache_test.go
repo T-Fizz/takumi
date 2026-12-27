@@ -19,7 +19,7 @@ func TestDryRunMatchesTargetedBuild(t *testing.T) {
 	check := func(wantHit bool) {
 		t.Helper()
 		preview := captureStdout(t, func() {
-			require.NoError(t, printDryRun(ws, opts.Packages, opts.Phase, false))
+			require.NoError(t, printDryRun(ws, opts))
 		})
 		require.NotContains(t, preview, "svc-a")
 		if wantHit {
@@ -35,6 +35,15 @@ func TestDryRunMatchesTargetedBuild(t *testing.T) {
 	check(false)
 	check(true)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "svc-a/input"), []byte("changed"), 0644))
+	check(false)
+	check(true)
+
+	opts.NoCache = true
+	check(false)
+	opts.NoCache = false
+	check(true)
+
+	opts.Arguments = []string{"--fresh"}
 	check(false)
 	check(true)
 }

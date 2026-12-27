@@ -15,8 +15,6 @@ func newAnthropicForTest() *anthropicProvider {
 	}
 }
 
-// TestAnthropicChat_ParsesTextResponse verifies a text-only response is
-// returned as resp.text with done=true (stop_reason=end_turn).
 func TestAnthropicChat_ParsesTextResponse(t *testing.T) {
 	withMockHTTP(t, []byte(`{
 		"content": [{"type": "text", "text": "Hello there"}],
@@ -30,8 +28,6 @@ func TestAnthropicChat_ParsesTextResponse(t *testing.T) {
 	assert.Empty(t, resp.toolCalls)
 }
 
-// TestAnthropicChat_ParsesToolUseResponse verifies tool_use blocks become
-// toolCall entries with id, name, and input wired through.
 func TestAnthropicChat_ParsesToolUseResponse(t *testing.T) {
 	withMockHTTP(t, []byte(`{
 		"content": [
@@ -51,8 +47,6 @@ func TestAnthropicChat_ParsesToolUseResponse(t *testing.T) {
 	assert.Equal(t, "calling now", resp.text)
 }
 
-// TestAnthropicChat_APIError_SurfacesTypeAndMessage verifies the error JSON
-// from the API is parsed and bubbled up with both type and message.
 func TestAnthropicChat_APIError_SurfacesTypeAndMessage(t *testing.T) {
 	withMockHTTP(t, []byte(`{
 		"error": {"type": "authentication_error", "message": "invalid x-api-key"}
@@ -64,8 +58,6 @@ func TestAnthropicChat_APIError_SurfacesTypeAndMessage(t *testing.T) {
 	assert.Contains(t, err.Error(), "invalid x-api-key")
 }
 
-// TestAnthropicChat_MalformedJSON_ReturnsParseError verifies invalid JSON
-// from the API is reported as a parse error, not silently treated as empty.
 func TestAnthropicChat_MalformedJSON_ReturnsParseError(t *testing.T) {
 	withMockHTTP(t, []byte(`not json at all`))
 
@@ -74,8 +66,6 @@ func TestAnthropicChat_MalformedJSON_ReturnsParseError(t *testing.T) {
 	assert.Contains(t, err.Error(), "parsing response")
 }
 
-// TestAnthropicChat_SendsModelMaxTokensSystemAndTools verifies the request
-// body carries the model, max_tokens, system prompt, and tool schema.
 func TestAnthropicChat_SendsModelMaxTokensSystemAndTools(t *testing.T) {
 	calls := withMockHTTP(t, []byte(`{"content":[],"stop_reason":"end_turn"}`))
 
@@ -102,8 +92,6 @@ func TestAnthropicChat_SendsModelMaxTokensSystemAndTools(t *testing.T) {
 	assert.Equal(t, "do nothing", tools[0]["description"])
 }
 
-// TestAnthropicChat_SendsAuthHeaders verifies x-api-key and anthropic-version
-// headers are set on every request.
 func TestAnthropicChat_SendsAuthHeaders(t *testing.T) {
 	calls := withMockHTTP(t, []byte(`{"content":[],"stop_reason":"end_turn"}`))
 
@@ -116,9 +104,6 @@ func TestAnthropicChat_SendsAuthHeaders(t *testing.T) {
 	assert.Equal(t, "https://api.anthropic.com/v1/messages", (*calls)[0].url)
 }
 
-// TestAnthropicChat_UnknownContentBlocks_AreSilentlySkipped verifies that
-// unknown block types don't fail parsing — they're ignored so future
-// API additions don't crash the runner.
 func TestAnthropicChat_UnknownContentBlocks_AreSilentlySkipped(t *testing.T) {
 	withMockHTTP(t, []byte(`{
 		"content": [

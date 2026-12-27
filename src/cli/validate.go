@@ -102,7 +102,7 @@ func runValidate(cmd *cobra.Command, args []string) error {
 		fmt.Printf("  %s Dependency cycle detected: %s\n", ui.Cross(""), err)
 		errors++
 	} else {
-		fmt.Println(ui.StepDone("Dependency graph — no cycles"))
+		fmt.Println(ui.StepDone("Dependency graph: no cycles"))
 	}
 
 	// 7. Cross-validation: pipeline package and phase targets
@@ -130,7 +130,7 @@ func runValidate(cmd *cobra.Command, args []string) error {
 			fmt.Printf("  %s %s\n", ui.Cross(""), targetErr)
 			errors++
 		} else {
-			fmt.Println(ui.StepDone("Pipeline " + ui.Bold.Render(name) + " — targets valid"))
+			fmt.Println(ui.StepDone("Pipeline " + ui.Bold.Render(name) + ": targets valid"))
 		}
 	}
 
@@ -163,7 +163,7 @@ func runValidate(cmd *cobra.Command, args []string) error {
 
 func printFindings(label string, findings []config.Finding, errors, warnings int) (int, int) {
 	if len(findings) == 0 {
-		fmt.Println(ui.StepDone(ui.FilePath(label) + " — valid"))
+		fmt.Println(ui.StepDone(ui.FilePath(label) + ": valid"))
 		return errors, warnings
 	}
 
@@ -184,10 +184,10 @@ func printFindings(label string, findings []config.Finding, errors, warnings int
 	for _, f := range findings {
 		switch f.Severity {
 		case config.SeverityError:
-			fmt.Printf("    %s %s — %s\n", ui.Cross(""), ui.Muted.Render(f.Field), f.Message)
+			fmt.Printf("    %s %s: %s\n", ui.Cross(""), ui.Muted.Render(f.Field), f.Message)
 			errors++
 		case config.SeverityWarning:
-			fmt.Printf("    %s %s — %s\n", ui.Warn(""), ui.Muted.Render(f.Field), f.Message)
+			fmt.Printf("    %s %s: %s\n", ui.Warn(""), ui.Muted.Render(f.Field), f.Message)
 			warnings++
 		}
 	}

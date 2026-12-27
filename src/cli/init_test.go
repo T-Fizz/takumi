@@ -118,7 +118,6 @@ func TestRunInit_ErrorsOnExistingPackageConfig(t *testing.T) {
 	// Create workspace + package
 	require.NoError(t, runInit(initCmd, nil))
 
-	// Try again — should error
 	err := runInit(initCmd, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "already exists")

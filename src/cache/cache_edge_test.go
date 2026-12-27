@@ -10,9 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestStore_WriteOverwritesCorruptedEntry verifies that an entry corrupted on
-// disk is cleanly overwritten by the next Write — no stale state lingers,
-// no append errors. This pins the recovery contract that Lookup relies on.
 func TestStore_WriteOverwritesCorruptedEntry(t *testing.T) {
 	root := t.TempDir()
 	s := NewStore(root)
@@ -24,7 +21,6 @@ func TestStore_WriteOverwritesCorruptedEntry(t *testing.T) {
 
 	require.Nil(t, s.Lookup("pkg", "build"), "Lookup must return nil for corrupt JSON")
 
-	// Write fresh entry — must succeed and overwrite cleanly.
 	fresh := &Entry{Key: "abc123", Package: "pkg", Phase: "build", FileCount: 3}
 	require.NoError(t, s.Write(fresh))
 
@@ -34,8 +30,6 @@ func TestStore_WriteOverwritesCorruptedEntry(t *testing.T) {
 	assert.Equal(t, 3, got.FileCount)
 }
 
-// TestStore_WriteCreatesDirIfMissing verifies that Write creates .takumi/cache/
-// when it doesn't exist (so first-time writes don't fail with ENOENT).
 func TestStore_WriteCreatesDirIfMissing(t *testing.T) {
 	root := t.TempDir()
 	s := NewStore(root)
@@ -50,8 +44,6 @@ func TestStore_WriteCreatesDirIfMissing(t *testing.T) {
 	assert.True(t, info.IsDir())
 }
 
-// TestStore_Clean_RemovesAllEntriesAndDir verifies that Clean wipes every
-// cached entry and the directory itself (subsequent Lookup returns nil).
 func TestStore_Clean_RemovesAllEntriesAndDir(t *testing.T) {
 	root := t.TempDir()
 	s := NewStore(root)
@@ -66,10 +58,6 @@ func TestStore_Clean_RemovesAllEntriesAndDir(t *testing.T) {
 	assert.Nil(t, s.Lookup("b", "test"))
 }
 
-// TestComputeKey_FollowsSymlinkedFile verifies that a symlink pointing at a
-// file inside the package is hashed (we follow symlinks via filepath.Walk).
-// This pins down current behavior so any future "skip symlinks" change is
-// caught explicitly.
 func TestComputeKey_FollowsSymlinkedFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink semantics differ on Windows")

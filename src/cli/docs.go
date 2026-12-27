@@ -21,22 +21,21 @@ func init() {
 
 var docsCmd = &cobra.Command{
 	Use:   "docs",
-	Short: "Auto-generated documentation",
+	Short: "Generate and check project documentation",
 }
 
 var docsGenerateCmd = &cobra.Command{
 	Use:   "generate",
 	Short: "Regenerate docs from code and config",
-	Long:  `Extract documentation from Cobra commands, config structs, and workspace state.`,
+	Long:  `Write the command reference, configuration examples and package lists.`,
 	RunE:  runDocsGenerate,
 }
 
 var docsCheckCmd = &cobra.Command{
 	Use:   "check",
-	Short: "Validate that generated docs are up-to-date with source code",
-	Long: `Run docs generation into a temp directory and compare against existing docs.
-Exits non-zero if any generated file differs from what's on disk.
-Use in CI or pre-commit hooks to catch doc drift.`,
+	Short: "Check generated documentation for changes",
+	Long: `Compare the command reference, Go package reference and directory layout
+with the current source. Exit with an error if they differ.`,
 	RunE: runDocsCheck,
 }
 
@@ -95,7 +94,6 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 	fmt.Println(ui.SectionHeader.Render("Generating Documentation"))
 	fmt.Println()
 
-	// 1. Commands reference (via cobra/doc)
 	cmdDir := filepath.Join(userDir, "commands")
 	if err := os.MkdirAll(cmdDir, 0755); err != nil {
 		return fmt.Errorf("creating commands dir: %w", err)
@@ -106,24 +104,16 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("generating command docs: %w", err)
 	}
 
-	// Also generate a single-file index
-	var cmdBuf strings.Builder
-	cmdBuf.WriteString("# Commands Reference\n\n")
-	cmdBuf.WriteString("Auto-generated from CLI definitions via `cobra/doc`.\n\n")
-	cmdBuf.WriteString("Individual command pages are in [commands/](commands/).\n\n")
-	genCommandIndex(&cmdBuf, rootCmd, "")
-
 	cmdPath := filepath.Join(userDir, "commands.md")
-	if err := os.WriteFile(cmdPath, []byte(cmdBuf.String()), 0644); err != nil {
+	if err := os.WriteFile(cmdPath, []byte(commandIndex()), 0644); err != nil {
 		return fmt.Errorf("writing commands.md: %w", err)
 	}
 	fmt.Println(ui.StepDone("Generated " + ui.FilePath("docs/user/commands/") + " (per-command pages)"))
 	fmt.Println(ui.StepDone("Generated " + ui.FilePath("docs/user/commands.md") + " (index)"))
 
-	// 2. Config reference
 	var cfgBuf strings.Builder
 	cfgBuf.WriteString("# Takumi Config Reference\n\n")
-	cfgBuf.WriteString("Auto-generated from config structures.\n\n")
+	cfgBuf.WriteString("Replace the placeholders with values for your workspace.\n\n")
 
 	cfgBuf.WriteString("## takumi.yaml (Workspace Config)\n\n")
 	cfgBuf.WriteString("```yaml\nworkspace:\n")
@@ -138,7 +128,7 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 	cfgBuf.WriteString("  version-set:\n")
 	cfgBuf.WriteString("    file: <string>         # Path to takumi-versions.yaml\n")
 	cfgBuf.WriteString("  settings:\n")
-	cfgBuf.WriteString("    parallel: <bool>       # Enable parallel builds (default: true)\n")
+	cfgBuf.WriteString("    parallel: <bool>       # Run independent packages in parallel\n")
 	cfgBuf.WriteString("  ai:\n")
 	cfgBuf.WriteString("    agent: <string>        # AI agent (claude, cursor, copilot, windsurf, cline, kiro, codex)\n")
 	cfgBuf.WriteString("    instructions: <string> # Path to takumi-ai.yaml\n")
@@ -186,10 +176,9 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Println(ui.StepDone("Generated " + ui.FilePath("docs/user/config-reference.md")))
 
-	// 4. Package map
 	var pkgBuf strings.Builder
 	pkgBuf.WriteString("# Package Map\n\n")
-	pkgBuf.WriteString("Auto-generated from workspace scan.\n\n")
+	pkgBuf.WriteString("Packages found in this workspace.\n\n")
 
 	var names []string
 	for name := range ws.Packages {
@@ -203,7 +192,7 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 		pkg := ws.Packages[name]
 		deps := strings.Join(pkg.Config.Dependencies, ", ")
 		if deps == "" {
-			deps = "—"
+			deps = "none"
 		}
 		var phases []string
 		for p := range pkg.Config.Phases {
@@ -212,7 +201,7 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 		sort.Strings(phases)
 		phaseStr := strings.Join(phases, ", ")
 		if phaseStr == "" {
-			phaseStr = "—"
+			phaseStr = "none"
 		}
 		runtime := "no"
 		if pkg.Config.Runtime != nil {
@@ -228,7 +217,6 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Println(ui.StepDone("Generated " + ui.FilePath("docs/user/packages.md")))
 
-	// 5. Dev: package reference (from go doc)
 	devDir := filepath.Join(docsDir, "dev")
 	if err := os.MkdirAll(devDir, 0755); err != nil {
 		return fmt.Errorf("creating dev docs directory: %w", err)
@@ -247,7 +235,6 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 		}
 
 	}
-	// 6. Dev: architecture directory layout
 	archPath := filepath.Join(devDir, "architecture.md")
 	if _, err := os.Stat(archPath); err == nil {
 		if updated, patchErr := patchArchitectureLayout(archPath, ws.Root); patchErr != nil {
@@ -261,7 +248,14 @@ func runDocsGenerate(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// genCommandIndex writes a table-of-contents linking to per-command pages.
+func commandIndex() string {
+	var buf strings.Builder
+	buf.WriteString("# Command reference\n\n")
+	buf.WriteString("| Command | Purpose |\n| --- | --- |\n")
+	genCommandIndex(&buf, rootCmd, "")
+	return buf.String()
+}
+
 func genCommandIndex(buf *strings.Builder, cmd *cobra.Command, prefix string) {
 	if cmd.Hidden {
 		return
@@ -273,19 +267,14 @@ func genCommandIndex(buf *strings.Builder, cmd *cobra.Command, prefix string) {
 	}
 
 	if cmd.Runnable() && name != "takumi" && cmd.Name() != "help" {
-		// Link to the cobra/doc generated file
 		filename := strings.ReplaceAll(name, " ", "_") + ".md"
-		fmt.Fprintf(buf, "- [`%s`](commands/%s) — %s\n", name, filename, cmd.Short)
+		fmt.Fprintf(buf, "| [`%s`](commands/%s) | %s |\n", name, filename, cmd.Short)
 	}
 
 	for _, sub := range cmd.Commands() {
 		genCommandIndex(buf, sub, name)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Docs check (drift detection)
-// ---------------------------------------------------------------------------
 
 func runDocsCheck(cmd *cobra.Command, args []string) error {
 	ws := requireWorkspace()
@@ -303,7 +292,6 @@ func runDocsCheck(cmd *cobra.Command, args []string) error {
 		}
 	}()
 
-	// We'll compare specific generated files
 	type docFile struct {
 		name     string
 		generate func() (string, error)
@@ -313,12 +301,7 @@ func runDocsCheck(cmd *cobra.Command, args []string) error {
 		{
 			name: "docs/user/commands.md",
 			generate: func() (string, error) {
-				var buf strings.Builder
-				buf.WriteString("# Commands Reference\n\n")
-				buf.WriteString("Auto-generated from CLI definitions via `cobra/doc`.\n\n")
-				buf.WriteString("Individual command pages are in [commands/](commands/).\n\n")
-				genCommandIndex(&buf, rootCmd, "")
-				return buf.String(), nil
+				return commandIndex(), nil
 			},
 		},
 		{
@@ -357,7 +340,7 @@ func runDocsCheck(cmd *cobra.Command, args []string) error {
 
 		existing, err := os.ReadFile(filepath.Join(ws.Root, f.name))
 		if os.IsNotExist(err) {
-			fmt.Println(ui.Cross(f.name + " — missing (run takumi docs generate)"))
+			fmt.Println(ui.Cross(f.name + ": missing (run takumi docs generate)"))
 			drifted++
 			continue
 		} else if err != nil {
@@ -365,10 +348,10 @@ func runDocsCheck(cmd *cobra.Command, args []string) error {
 		}
 
 		if string(existing) != generated {
-			fmt.Println(ui.Cross(f.name + " — out of date"))
+			fmt.Println(ui.Cross(f.name + ": out of date"))
 			drifted++
 		} else {
-			fmt.Println(ui.Check(f.name + " — up to date"))
+			fmt.Println(ui.Check(f.name + ": up to date"))
 		}
 	}
 
@@ -387,10 +370,10 @@ func runDocsCheck(cmd *cobra.Command, args []string) error {
 					return err
 				}
 				if currentLayout != expectedLayout {
-					fmt.Println(ui.Cross("docs/dev/architecture.md — directory layout out of date"))
+					fmt.Println(ui.Cross("docs/dev/architecture.md: directory layout out of date"))
 					drifted++
 				} else {
-					fmt.Println(ui.Check("docs/dev/architecture.md — directory layout up to date"))
+					fmt.Println(ui.Check("docs/dev/architecture.md: directory layout up to date"))
 				}
 			}
 		}
@@ -398,15 +381,11 @@ func runDocsCheck(cmd *cobra.Command, args []string) error {
 
 	fmt.Println()
 	if drifted > 0 {
-		return fmt.Errorf("%d file(s) out of date — run: takumi docs generate", drifted)
+		return fmt.Errorf("%d file(s) out of date. Run takumi docs generate", drifted)
 	}
 	fmt.Println(ui.StepDone("All generated docs are up to date"))
 	return nil
 }
-
-// ---------------------------------------------------------------------------
-// Dev doc generators
-// ---------------------------------------------------------------------------
 
 // generateDevPackages produces docs/dev/packages.md from `go doc` output.
 func generateDevPackages(wsRoot string) (string, error) {
@@ -426,9 +405,8 @@ func generateDevPackages(wsRoot string) (string, error) {
 
 	var buf strings.Builder
 	buf.WriteString("# Package Reference\n\n")
-	buf.WriteString("Auto-generated from Go source via `takumi docs generate`.\n\n")
-	buf.WriteString("Import path: `github.com/tfitz/takumi/src/<package>`.\n\n")
-	buf.WriteString("Clone the public source from https://github.com/T-Fizz/takumi. Local builds use the module path declared in go.mod.\n\n")
+	buf.WriteString("Run `go doc ./src/<package>` from the repository root to inspect an API.\n\n")
+	buf.WriteString("Use `github.com/tfitz/takumi/src/<package>` for Go imports.\n\n")
 
 	for _, pkg := range pkgDirs {
 		doc, err := goDocOutput(wsRoot, "./src/"+pkg+"/")
@@ -569,7 +547,7 @@ func generateDirectoryLayout(wsRoot string) (string, error) {
 
 	buf.WriteString("cmd/\n")
 	buf.WriteString("  takumi/\n")
-	buf.WriteString("    main.go                    # Entry point — calls cli.Execute()\n")
+	buf.WriteString("    main.go                    # Calls cli.Execute()\n")
 	buf.WriteString("\n")
 	buf.WriteString("src/\n")
 
@@ -626,7 +604,7 @@ func generateDirectoryLayout(wsRoot string) (string, error) {
 }
 
 const hookScript = `#!/bin/sh
-# Takumi pre-commit hook — regenerate docs and auto-stage changes
+# Regenerate and stage Takumi docs before committing.
 takumi docs generate
 git add docs/ 2>/dev/null || true
 `
@@ -636,7 +614,7 @@ func runDocsHookInstall(cmd *cobra.Command, args []string) error {
 
 	hookDir := filepath.Join(ws.Root, ".git", "hooks")
 	if _, err := os.Stat(filepath.Join(ws.Root, ".git")); os.IsNotExist(err) {
-		return fmt.Errorf("not a git repository — cannot install hook")
+		return fmt.Errorf("not a git repository: cannot install hook")
 	}
 
 	if err := os.MkdirAll(hookDir, 0755); err != nil {

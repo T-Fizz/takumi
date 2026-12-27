@@ -18,7 +18,7 @@ func TestPhaseRejectsInvalidCacheFlag(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.Flags().Bool("affected", false, "")
 	cmd.Flags().String("no-cache", "yes", "")
-	err := runPhaseCommand(cmd, nil, "build")
+	err := runPhaseCommand(cmd, nil, "build", nil)
 	require.ErrorContains(t, err, "no-cache")
 	require.NoDirExists(t, filepath.Join(root, ".takumi/runs"))
 }

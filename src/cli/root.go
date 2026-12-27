@@ -18,11 +18,10 @@ var version = "dev"
 var rootCmd = &cobra.Command{
 	Use:     "takumi",
 	Version: version,
-	Short:   "Takumi (匠) — AI-aware, language-agnostic package builder",
-	Long: `Takumi is an AI-aware, language-agnostic workspace manager that works with any
-project structure — monorepo or multi-repo. It runs user-defined shell commands,
-manages optional per-package runtime environments, builds a dependency DAG for
-parallel execution, and exposes workspace operations via MCP for AI agents.`,
+	Short:   "Run project commands in dependency order",
+	Long: `Takumi runs the shell commands in each package's takumi-pkg.yaml.
+Use it for a single project or a workspace with several packages.
+Run takumi init to get started or takumi status to inspect a workspace.`,
 }
 
 // osExit is the exit function used by Execute and requireWorkspace.

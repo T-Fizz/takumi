@@ -10,5 +10,5 @@ Manage version sets
 
 ### SEE ALSO
 
-* [takumi](takumi.md)	 - Takumi (匠) — AI-aware, language-agnostic package builder
+* [takumi](takumi.md)	 - Run project commands in dependency order
 * [takumi version-set check](takumi_version-set_check.md)	 - Show declared versions across the workspace

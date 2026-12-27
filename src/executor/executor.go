@@ -44,7 +44,7 @@ type RunOptions struct {
 	Arguments     []string // opaque arguments appended to each main phase command
 	RunID         string   // optional caller-supplied run ID
 	Stage         string   // optional pipeline stage name
-	Parallel      bool     // run levels in parallel
+	Parallel      bool     // run packages in the same level concurrently
 	NoCache       bool     // bypass cache reads, writes and hashing
 	Quiet         bool     // suppress terminal output (log files still written)
 	CaptureOutput bool     // collect stdout and stderr without writing to the terminal
@@ -94,7 +94,6 @@ func Run(ws *workspace.Info, opts RunOptions) (results []Result, runErr error) {
 		results := runLevel(ws, level.Packages, opts, plan)
 		allResults = append(allResults, results...)
 
-		// Check for failures — stop if any package in this level failed
 		for _, r := range results {
 			if r.Error != nil {
 				return allResults, fmt.Errorf("phase %q failed for package %q: %w", opts.Phase, r.Package, r.Error)
@@ -176,7 +175,6 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) (result Resul
 
 	phaseConfig := pkg.Config.Phases[phase]
 	if phaseConfig == nil {
-		// No phase defined — skip silently
 		result.Duration = time.Since(start)
 		return result
 	}
@@ -216,12 +214,10 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) (result Resul
 		return result
 	}
 
-	// Build env vars
 	env := os.Environ()
 	if pkg.Config.Runtime != nil {
 		envDir := filepath.Join(ws.Root, workspace.MarkerDir, "envs", pkgName)
 		for k, v := range pkg.Config.Runtime.Env {
-			// Substitute {{env_dir}}
 			v = strings.ReplaceAll(v, "{{env_dir}}", envDir)
 			env = append(env, k+"="+v)
 		}
@@ -239,8 +235,7 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) (result Resul
 		script := cmdStr
 		shellArgs := []string{"-c", script}
 		if passArguments && len(opts.Arguments) > 0 {
-			// Pass arguments through positional parameters rather than interpolating
-			// them into the shell program. This keeps arbitrary values opaque.
+			// Positional parameters keep user arguments out of the shell source.
 			script += ` "$@"`
 			shellArgs = []string{"-c", script, "takumi-phase"}
 			shellArgs = append(shellArgs, opts.Arguments...)

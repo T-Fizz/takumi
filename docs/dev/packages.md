@@ -1,10 +1,8 @@
 # Package Reference
 
-Auto-generated from Go source via `takumi docs generate`.
+Run `go doc ./src/<package>` from the repository root to inspect an API.
 
-Import path: `github.com/tfitz/takumi/src/<package>`.
-
-Clone the public source from https://github.com/T-Fizz/takumi. Local builds use the module path declared in go.mod.
+Use `github.com/tfitz/takumi/src/<package>` for Go imports.
 
 ## agent
 
@@ -28,10 +26,8 @@ type Tool struct{ ... }
 **Files:** cache.go
 
 ```
-Package cache provides content-addressed build caching for Takumi. Cache keys
-are SHA-256 digests of source files, config, phase name, and dependency cache
-keys. Keys are computed in topological order so that dependency changes cascade
-automatically.
+Package cache hashes workspace and package inputs and stores successful phase
+keys.
 var TakumiVersion = "dev"
 func ComputeKey(pkgDir, configPath, phase string, depKeys map[string]string, ignore []string, ...) (string, int, error)
 func WorkspaceKey(root, versionFile string) (string, error)
@@ -134,8 +130,8 @@ type Level struct{ ... }
 **Files:** custom.go, profiles.go, resources.go, server.go, tools.go
 
 ```
-Package mcp provides a Model Context Protocol server that exposes takumi
-workspace operations as tools for AI agents.
+Package mcp serves workspace tools and resources over the Model Context
+Protocol.
 func NewServer() *server.MCPServer
 func NewWorkspaceServer(agent string) (*server.MCPServer, error)
 func ReadResource(ws *workspace.Info, name string) (text string, err error)

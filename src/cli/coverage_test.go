@@ -16,10 +16,6 @@ import (
 	"github.com/tfitz/takumi/src/workspace"
 )
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 // setupWorkspaceWithPackages creates a workspace with one or more packages
 // that have build and test phases defined.
 func setupWorkspaceWithPackages(t *testing.T, dir string) {
@@ -130,20 +126,12 @@ func writeMetrics(t *testing.T, dir string, runs []executor.MetricsEntry) {
 	require.NoError(t, os.WriteFile(filepath.Join(metricsDir, "metrics.json"), data, 0644))
 }
 
-// ---------------------------------------------------------------------------
-// contains()
-// ---------------------------------------------------------------------------
-
 func TestContains(t *testing.T) {
 	assert.True(t, contains([]string{"a", "b", "c"}, "b"))
 	assert.False(t, contains([]string{"a", "b", "c"}, "d"))
 	assert.False(t, contains(nil, "x"))
 	assert.False(t, contains([]string{}, "x"))
 }
-
-// ---------------------------------------------------------------------------
-// joinParts()
-// ---------------------------------------------------------------------------
 
 func TestJoinParts(t *testing.T) {
 	assert.Equal(t, "nothing to do", joinParts(nil))
@@ -152,10 +140,6 @@ func TestJoinParts(t *testing.T) {
 	assert.Equal(t, "alpha, beta", joinParts([]string{"alpha", "beta"}))
 	assert.Equal(t, "a, b, c", joinParts([]string{"a", "b", "c"}))
 }
-
-// ---------------------------------------------------------------------------
-// runGraph
-// ---------------------------------------------------------------------------
 
 func TestRunGraph_EmptyWorkspace(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -184,8 +168,6 @@ func TestRunGraph_WithPackages(t *testing.T) {
 	assert.Contains(t, out, "2 packages")
 }
 
-// TestRunGraph_CycleDetected_ReturnsError verifies that a circular dependency
-// causes runGraph to return the cycle error (not silently print partial output).
 func TestRunGraph_CycleDetected_ReturnsError(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspace(t, dir)
@@ -204,8 +186,6 @@ func TestRunGraph_CycleDetected_ReturnsError(t *testing.T) {
 	assert.Contains(t, err.Error(), "cycle detected")
 }
 
-// TestRunGraph_PhasesFlag_PrintsCommands verifies --phases adds each phase's
-// commands to the output, indented under the package name.
 func TestRunGraph_PhasesFlag_PrintsCommands(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspaceWithPackages(t, dir)
@@ -224,10 +204,6 @@ func TestRunGraph_PhasesFlag_PrintsCommands(t *testing.T) {
 	assert.Contains(t, out, "test: echo testing-a")
 	assert.Contains(t, out, "build: echo building-b")
 }
-
-// ---------------------------------------------------------------------------
-// runStatus
-// ---------------------------------------------------------------------------
 
 func TestRunStatus_EmptyWorkspace(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -381,10 +357,6 @@ func TestRunStatus_MetricsMore5(t *testing.T) {
 	assert.Contains(t, out, "Recent Builds")
 }
 
-// ---------------------------------------------------------------------------
-// runEnvSetup / runEnvClean / runEnvList
-// ---------------------------------------------------------------------------
-
 func TestRunEnvSetup_NoRuntime(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspaceWithPackages(t, dir) // packages have no runtime
@@ -511,10 +483,6 @@ func TestRunEnvList_WithRuntimeReady(t *testing.T) {
 	assert.Contains(t, out, "ready")
 }
 
-// ---------------------------------------------------------------------------
-// runVersionSetCheck
-// ---------------------------------------------------------------------------
-
 func TestRunVersionSetCheck_NoVersionFile(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspace(t, dir)
@@ -571,10 +539,6 @@ func TestRunVersionSetCheck_WithCustomFile(t *testing.T) {
 	assert.Contains(t, out, "Version Set: custom-vs")
 	assert.Contains(t, out, "python")
 }
-
-// ---------------------------------------------------------------------------
-// runValidate
-// ---------------------------------------------------------------------------
 
 func TestRunValidate_CleanWorkspace(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -671,10 +635,6 @@ func TestRunValidate_VersionSetInvalid(t *testing.T) {
 	_ = out
 }
 
-// ---------------------------------------------------------------------------
-// printFindings
-// ---------------------------------------------------------------------------
-
 func TestPrintFindings_NoFindings(t *testing.T) {
 	out := captureStdout(t, func() {
 		e, w := printFindings("test.yaml", nil, 0, 0)
@@ -722,10 +682,6 @@ func TestPrintFindings_MixedErrorsAndWarnings(t *testing.T) {
 	assert.Contains(t, out, "not set")
 }
 
-// ---------------------------------------------------------------------------
-// printDryRun and printCmdGroup
-// ---------------------------------------------------------------------------
-
 func TestPrintCmdGroup_Empty(t *testing.T) {
 	out := captureStdout(t, func() {
 		printCmdGroup("pre", nil)
@@ -751,7 +707,7 @@ func TestPrintDryRun_WithPackages(t *testing.T) {
 	require.NoError(t, err)
 
 	out := captureStdout(t, func() {
-		err := printDryRun(ws, nil, "build", false)
+		err := printDryRun(ws, executor.RunOptions{Phase: "build", Parallel: ws.Config.Workspace.Settings.Parallel})
 		assert.NoError(t, err)
 	})
 	assert.Contains(t, out, "Dry Run: build")
@@ -769,7 +725,7 @@ func TestPrintDryRun_FilteredPackages(t *testing.T) {
 	require.NoError(t, err)
 
 	out := captureStdout(t, func() {
-		err := printDryRun(ws, []string{"svc-a"}, "build", false)
+		err := printDryRun(ws, executor.RunOptions{Phase: "build", Packages: []string{"svc-a"}, Parallel: ws.Config.Workspace.Settings.Parallel})
 		assert.NoError(t, err)
 	})
 	assert.Contains(t, out, "svc-a")
@@ -785,7 +741,7 @@ func TestPrintDryRun_NoCache(t *testing.T) {
 	require.NoError(t, err)
 
 	out := captureStdout(t, func() {
-		err := printDryRun(ws, nil, "build", true)
+		err := printDryRun(ws, executor.RunOptions{Phase: "build", NoCache: true, Parallel: ws.Config.Workspace.Settings.Parallel})
 		assert.NoError(t, err)
 	})
 	assert.Contains(t, out, "will run")
@@ -800,7 +756,7 @@ func TestPrintDryRun_WithRuntimeEnv(t *testing.T) {
 	require.NoError(t, err)
 
 	out := captureStdout(t, func() {
-		err := printDryRun(ws, nil, "build", false)
+		err := printDryRun(ws, executor.RunOptions{Phase: "build", Parallel: ws.Config.Workspace.Settings.Parallel})
 		assert.NoError(t, err)
 	})
 	assert.Contains(t, out, "MY_VAR")
@@ -816,17 +772,13 @@ func TestPrintDryRun_PhaseNotDefined(t *testing.T) {
 	require.NoError(t, err)
 
 	out := captureStdout(t, func() {
-		err := printDryRun(ws, nil, "nonexistent-phase", false)
+		err := printDryRun(ws, executor.RunOptions{Phase: "nonexistent-phase", Parallel: ws.Config.Workspace.Settings.Parallel})
 		assert.NoError(t, err)
 	})
 	// No packages should be shown since none define this phase
 	assert.Contains(t, out, "Dry Run")
 	assert.Contains(t, out, "0 packages")
 }
-
-// ---------------------------------------------------------------------------
-// mapFilesToPackages
-// ---------------------------------------------------------------------------
 
 func TestMapFilesToPackages_NoMatch(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -878,10 +830,6 @@ func TestMapFilesToPackages_EmptyFiles(t *testing.T) {
 	assert.Empty(t, result)
 }
 
-// ---------------------------------------------------------------------------
-// gitChangedFiles
-// ---------------------------------------------------------------------------
-
 func TestGitChangedFiles_CleanRepo(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupGitWorkspace(t, dir)
@@ -895,8 +843,7 @@ func TestGitChangedFiles_WithChanges(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupGitWorkspace(t, dir)
 
-	// Create a new file — unstaged, so it appears in "git diff" of working tree
-	// but "git diff HEAD" only sees staged changes, so add it to the index.
+	// Stage the new file so git diff HEAD includes it.
 	newFile := filepath.Join(dir, "svc-a", "new.go")
 	require.NoError(t, os.WriteFile(newFile, []byte("package svc"), 0644))
 	require.NoError(t, exec.Command("git", "-C", dir, "add", newFile).Run())
@@ -913,10 +860,6 @@ func TestGitChangedFiles_NotAGitRepo(t *testing.T) {
 	_, err := workspace.ChangedFiles(dir, "HEAD")
 	assert.Error(t, err)
 }
-
-// ---------------------------------------------------------------------------
-// runAffected
-// ---------------------------------------------------------------------------
 
 func TestRunAffected_NotGitRepo(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -978,10 +921,6 @@ func TestRunAffected_ChangesOutsidePackages(t *testing.T) {
 	assert.Contains(t, out, "don't belong to any tracked package")
 }
 
-// ---------------------------------------------------------------------------
-// buildGraph
-// ---------------------------------------------------------------------------
-
 func TestBuildGraph_Empty(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspace(t, dir)
@@ -1014,10 +953,6 @@ func TestBuildGraph_WithDeps(t *testing.T) {
 	depsA := g.DepsOf("svc-a")
 	assert.Empty(t, depsA)
 }
-
-// ---------------------------------------------------------------------------
-// runBuild / runPhaseCommand
-// ---------------------------------------------------------------------------
 
 func TestRunBuild_DryRun(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -1138,10 +1073,6 @@ func TestRunBuildClean(t *testing.T) {
 	assert.NoDirExists(t, buildDir)
 }
 
-// ---------------------------------------------------------------------------
-// runPhaseCommand — test phase
-// ---------------------------------------------------------------------------
-
 func TestRunTest_DryRun(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspaceWithPackages(t, dir)
@@ -1196,10 +1127,6 @@ phases:
 	assert.Equal(t, "--runner-flag\nhello world\n", string(data))
 }
 
-// ---------------------------------------------------------------------------
-// runGraph via rootCmd (integration)
-// ---------------------------------------------------------------------------
-
 func TestRunGraph_ViaRootCmd(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspaceWithPackages(t, dir)
@@ -1215,10 +1142,6 @@ func TestRunGraph_ViaRootCmd(t *testing.T) {
 	assert.Contains(t, out, "no deps")
 }
 
-// ---------------------------------------------------------------------------
-// runStatus via rootCmd (integration)
-// ---------------------------------------------------------------------------
-
 func TestRunStatus_ViaRootCmd(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspaceWithPackages(t, dir)
@@ -1231,10 +1154,6 @@ func TestRunStatus_ViaRootCmd(t *testing.T) {
 	})
 	assert.Contains(t, out, "Workspace: test-ws")
 }
-
-// ---------------------------------------------------------------------------
-// env commands via rootCmd (integration)
-// ---------------------------------------------------------------------------
 
 func TestEnvSetup_ViaRootCmd(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -1275,10 +1194,6 @@ func TestEnvList_ViaRootCmd(t *testing.T) {
 	assert.Contains(t, out, "Environment Status")
 }
 
-// ---------------------------------------------------------------------------
-// version-set check via rootCmd (integration)
-// ---------------------------------------------------------------------------
-
 func TestVersionSetCheck_ViaRootCmd(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspace(t, dir)
@@ -1307,10 +1222,6 @@ func TestVersionSetCheck_ViaAlias(t *testing.T) {
 	assert.Contains(t, out, "Version Set")
 }
 
-// ---------------------------------------------------------------------------
-// affected via rootCmd (integration)
-// ---------------------------------------------------------------------------
-
 func TestAffected_ViaRootCmd(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupGitWorkspace(t, dir)
@@ -1323,10 +1234,6 @@ func TestAffected_ViaRootCmd(t *testing.T) {
 	})
 	assert.Contains(t, out, "No changes detected")
 }
-
-// ---------------------------------------------------------------------------
-// validate via rootCmd (integration)
-// ---------------------------------------------------------------------------
 
 func TestValidate_ViaRootCmd(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -1360,10 +1267,6 @@ func resetBuildFlags(t *testing.T) {
 		}
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Edge cases and additional coverage
-// ---------------------------------------------------------------------------
 
 func TestRunEnvSetup_FailingCommand(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -1543,10 +1446,6 @@ func TestGitChangedFiles_FallbackToWorkingTree(t *testing.T) {
 	assert.Empty(t, files)
 }
 
-// ---------------------------------------------------------------------------
-// docs commands — additional coverage
-// ---------------------------------------------------------------------------
-
 func TestRunDocsGenerate_WithPackages(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspaceWithPackages(t, dir)
@@ -1618,10 +1517,6 @@ func TestRunDocsHookRemove_WithHook(t *testing.T) {
 	assert.Contains(t, out, "Removed pre-commit hook")
 	assert.NoFileExists(t, filepath.Join(hookDir, "pre-commit"))
 }
-
-// ---------------------------------------------------------------------------
-// agent helpers — additional coverage
-// ---------------------------------------------------------------------------
 
 func TestSetupAgentConfig_NoneAgent_CreatesNoFiles(t *testing.T) {
 	dir := t.TempDir()
@@ -1729,10 +1624,6 @@ func TestAgentNames_ReturnsAllSupportedAgents(t *testing.T) {
 	assert.Equal(t, "claude, cursor, copilot, windsurf, cline, kiro, codex, none", got)
 }
 
-// ---------------------------------------------------------------------------
-// runEnvClean — error path (read-only dir)
-// ---------------------------------------------------------------------------
-
 func TestRunEnvClean_AllPackagesNoFilter(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspaceWithRuntime(t, dir)
@@ -1747,10 +1638,6 @@ func TestRunEnvClean_AllPackagesNoFilter(t *testing.T) {
 	})
 	assert.Contains(t, out, "Cleaned")
 }
-
-// ---------------------------------------------------------------------------
-// runPhaseCommand with failed build
-// ---------------------------------------------------------------------------
 
 func TestRunBuild_FailingCommand(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -1778,10 +1665,6 @@ phases:
 	assert.Contains(t, out, "fail-build")
 }
 
-// ---------------------------------------------------------------------------
-// runValidate with warnings-only findings
-// ---------------------------------------------------------------------------
-
 func TestRunValidate_WarningsOnly(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspace(t, dir)
@@ -1805,10 +1688,6 @@ phases:
 	})
 	assert.Contains(t, out, "warning")
 }
-
-// ---------------------------------------------------------------------------
-// validate — cycle detection
-// ---------------------------------------------------------------------------
 
 func TestRunValidate_CycleDetection(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -1885,14 +1764,6 @@ phases:
 	assert.Contains(t, out, "warning")
 }
 
-// ---------------------------------------------------------------------------
-// printDryRun — cached entry path
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// runCmd (run.go) — custom phase execution
-// ---------------------------------------------------------------------------
-
 func TestRunCmd_CustomPhase(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspaceWithPackages(t, dir)
@@ -1954,10 +1825,6 @@ func TestRunCmd_WithPackage(t *testing.T) {
 	assert.Contains(t, out, "svc-a")
 }
 
-// ---------------------------------------------------------------------------
-// printDryRun — cached entry path
-// ---------------------------------------------------------------------------
-
 func TestPrintDryRun_WithCachedEntry(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspaceWithPackages(t, dir)
@@ -1977,15 +1844,11 @@ func TestPrintDryRun_WithCachedEntry(t *testing.T) {
 
 	// Now dry-run should show "cached"
 	out := captureStdout(t, func() {
-		err := printDryRun(ws, []string{"svc-a"}, "build", false)
+		err := printDryRun(ws, executor.RunOptions{Phase: "build", Packages: []string{"svc-a"}, Parallel: ws.Config.Workspace.Settings.Parallel})
 		assert.NoError(t, err)
 	})
 	assert.Contains(t, out, "cached")
 }
-
-// ---------------------------------------------------------------------------
-// genCommandIndex — branch coverage
-// ---------------------------------------------------------------------------
 
 func TestGenCommandIndex_HiddenCommand(t *testing.T) {
 	var buf strings.Builder
@@ -2048,10 +1911,6 @@ func TestGenCommandIndex_SkipsHelp(t *testing.T) {
 	assert.Empty(t, buf.String(), "help command should not appear in index")
 }
 
-// ---------------------------------------------------------------------------
-// setupAgentConfig — error paths
-// ---------------------------------------------------------------------------
-
 func TestSetupAgentConfig_AppendReadOnly(t *testing.T) {
 	dir := t.TempDir()
 	agent := AgentByName("claude")
@@ -2076,10 +1935,6 @@ func TestWriteTakumiMD_DirNotWritable(t *testing.T) {
 	assert.Error(t, err, "should fail when .takumi/ is not writable")
 }
 
-// ---------------------------------------------------------------------------
-// repoNameFromURL — SSH-style URL with colon
-// ---------------------------------------------------------------------------
-
 func TestRepoNameFromURL_SSHStyle(t *testing.T) {
 	assert.Equal(t, "my-repo", repoNameFromURL("git@github.com:org/my-repo.git"))
 }
@@ -2088,10 +1943,6 @@ func TestRepoNameFromURL_PlainName(t *testing.T) {
 	// URL with no path separators or colons
 	assert.Equal(t, "bare", repoNameFromURL("bare"))
 }
-
-// ---------------------------------------------------------------------------
-// runRemove — delete with missing path + env cleanup warning
-// ---------------------------------------------------------------------------
 
 func TestRunRemove_DeleteMissingPath(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -2122,10 +1973,6 @@ func TestRunRemove_DeleteMissingPath(t *testing.T) {
 	assert.NotContains(t, out, "Deleted")
 }
 
-// ---------------------------------------------------------------------------
-// runEnvClean — with filter arg
-// ---------------------------------------------------------------------------
-
 func TestRunEnvClean_FilteredPackage(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspaceWithRuntime(t, dir)
@@ -2140,10 +1987,6 @@ func TestRunEnvClean_FilteredPackage(t *testing.T) {
 	})
 	assert.Contains(t, out, "Cleaned")
 }
-
-// ---------------------------------------------------------------------------
-// validate — version-set file not found + parse error paths
-// ---------------------------------------------------------------------------
 
 func TestRunValidate_VersionSetFileNotFound(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -2222,10 +2065,6 @@ func TestRunValidate_VersionSetValid(t *testing.T) {
 	assert.Contains(t, out, "valid")
 }
 
-// ---------------------------------------------------------------------------
-// initPackageInDir — already exists
-// ---------------------------------------------------------------------------
-
 func TestInitPackageInDir_AlreadyExists(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspace(t, dir)
@@ -2238,10 +2077,6 @@ func TestInitPackageInDir_AlreadyExists(t *testing.T) {
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "already exists")
 }
-
-// ---------------------------------------------------------------------------
-// env commands — additional branches
-// ---------------------------------------------------------------------------
 
 func TestRunEnvList_WithRuntime(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -2283,10 +2118,6 @@ func TestRunEnvClean_NoEnvs(t *testing.T) {
 	assert.Contains(t, out, "No environments to clean")
 }
 
-// ---------------------------------------------------------------------------
-// runBuildClean — non-existent build dir (still succeeds)
-// ---------------------------------------------------------------------------
-
 func TestRunBuildClean_NoBuildDir(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspace(t, dir)
@@ -2298,10 +2129,6 @@ func TestRunBuildClean_NoBuildDir(t *testing.T) {
 	})
 	assert.Contains(t, out, "Cleaned")
 }
-
-// ---------------------------------------------------------------------------
-// runPhaseCommand — skipped packages (no phase defined)
-// ---------------------------------------------------------------------------
 
 func TestRunPhaseCommand_SkippedPackages(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -2321,10 +2148,6 @@ func TestRunPhaseCommand_SkippedPackages(t *testing.T) {
 	})
 	assert.Contains(t, out, "passed")
 }
-
-// ---------------------------------------------------------------------------
-// runPhaseCommand — all cached (second run)
-// ---------------------------------------------------------------------------
 
 func TestRunPhaseCommand_AllCached(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -2348,10 +2171,6 @@ func TestRunPhaseCommand_AllCached(t *testing.T) {
 	assert.Contains(t, out, "cached")
 }
 
-// ---------------------------------------------------------------------------
-// joinParts
-// ---------------------------------------------------------------------------
-
 func TestJoinParts_Empty(t *testing.T) {
 	assert.Equal(t, "nothing to do", joinParts(nil))
 }
@@ -2359,10 +2178,6 @@ func TestJoinParts_Empty(t *testing.T) {
 func TestJoinParts_Multiple(t *testing.T) {
 	assert.Equal(t, "a, b, c", joinParts([]string{"a", "b", "c"}))
 }
-
-// ---------------------------------------------------------------------------
-// runRemove — env cleanup when env dir exists
-// ---------------------------------------------------------------------------
 
 func TestRunRemove_CleansEnvDir(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -2393,10 +2208,6 @@ func TestRunRemove_CleansEnvDir(t *testing.T) {
 	assert.Contains(t, out, "Removed")
 }
 
-// ---------------------------------------------------------------------------
-// runDocsGenerate — minimal workspace
-// ---------------------------------------------------------------------------
-
 func TestRunDocsGenerate_MinimalWorkspace(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspace(t, dir)
@@ -2409,10 +2220,6 @@ func TestRunDocsGenerate_MinimalWorkspace(t *testing.T) {
 	assert.Contains(t, out, "Generating Documentation")
 	assert.Contains(t, out, "commands.md")
 }
-
-// ---------------------------------------------------------------------------
-// repoNameFromURL — additional patterns
-// ---------------------------------------------------------------------------
 
 func TestRepoNameFromURL_SingleWord(t *testing.T) {
 	assert.Equal(t, "myrepo", repoNameFromURL("myrepo"))
@@ -2431,10 +2238,6 @@ func TestRepoNameFromURL_SSHNoSlash(t *testing.T) {
 	// git@host:myrepo.git → no "/", so colon handling gives "myrepo"
 	assert.Equal(t, "myrepo", repoNameFromURL("git@host:myrepo.git"))
 }
-
-// ---------------------------------------------------------------------------
-// setupAgentConfig — all branches
-// ---------------------------------------------------------------------------
 
 func TestSetupAgentConfig_NewFile(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -2494,10 +2297,6 @@ func TestSetupAgentConfig_SubdirAgent(t *testing.T) {
 	assert.Contains(t, string(data), includeLine)
 }
 
-// ---------------------------------------------------------------------------
-// runDocsHookInstall / runDocsHookRemove — branches
-// ---------------------------------------------------------------------------
-
 func TestRunDocsHookInstall_Success(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspace(t, dir)
@@ -2528,8 +2327,6 @@ func TestRunDocsHookInstall_NotGitRepo(t *testing.T) {
 	assert.Contains(t, err.Error(), "not a git repository")
 }
 
-// ---------------------------------------------------------------------------
-
 func TestRunEnvSetup_NoRuntimePackages(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspaceWithPackages(t, dir) // no runtime defined
@@ -2553,10 +2350,6 @@ func TestRunEnvSetup_FilteredPackage(t *testing.T) {
 	assert.Contains(t, out, "No packages define a runtime section")
 }
 
-// ---------------------------------------------------------------------------
-// runEnvClean — env dir exists with content
-// ---------------------------------------------------------------------------
-
 func TestRunEnvClean_WithEnvDir(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspaceWithPackages(t, dir)
@@ -2572,10 +2365,6 @@ func TestRunEnvClean_WithEnvDir(t *testing.T) {
 	assert.Contains(t, out, "Cleaned")
 	assert.NoDirExists(t, envDir)
 }
-
-// ---------------------------------------------------------------------------
-// runBuildClean — with existing build dir
-// ---------------------------------------------------------------------------
 
 func TestRunBuildClean_WithBuildDir(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -2593,10 +2382,6 @@ func TestRunBuildClean_WithBuildDir(t *testing.T) {
 	assert.NoDirExists(t, buildPath)
 }
 
-// ---------------------------------------------------------------------------
-// runPhaseCommand — dry-run flag
-// ---------------------------------------------------------------------------
-
 func TestRunPhaseCommand_DryRun(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspaceWithPackages(t, dir)
@@ -2607,7 +2392,7 @@ func TestRunPhaseCommand_DryRun(t *testing.T) {
 	t.Cleanup(func() { buildCmd.Flags().Set("dry-run", "false") })
 
 	out := captureStdout(t, func() {
-		err := runPhaseCommand(buildCmd, nil, "build")
+		err := runPhaseCommand(buildCmd, nil, "build", nil)
 		assert.NoError(t, err)
 	})
 	assert.Contains(t, out, "Dry Run")
@@ -2632,7 +2417,7 @@ func TestRunPhaseCommand_DryRunCached(t *testing.T) {
 	t.Cleanup(func() { buildCmd.Flags().Set("dry-run", "false") })
 
 	out := captureStdout(t, func() {
-		err := runPhaseCommand(buildCmd, nil, "build")
+		err := runPhaseCommand(buildCmd, nil, "build", nil)
 		assert.NoError(t, err)
 	})
 	assert.Contains(t, out, "Dry Run")
@@ -2649,7 +2434,7 @@ func TestRunPhaseCommand_NoCache(t *testing.T) {
 	t.Cleanup(func() { buildCmd.Flags().Set("no-cache", "false") })
 
 	out := captureStdout(t, func() {
-		err := runPhaseCommand(buildCmd, nil, "build")
+		err := runPhaseCommand(buildCmd, nil, "build", nil)
 		assert.NoError(t, err)
 	})
 	assert.Contains(t, out, "Running build")
@@ -2662,15 +2447,11 @@ func TestRunPhaseCommand_WithSpecificPackages(t *testing.T) {
 	resetBuildFlags(t)
 
 	out := captureStdout(t, func() {
-		err := runPhaseCommand(buildCmd, []string{"svc-a"}, "build")
+		err := runPhaseCommand(buildCmd, []string{"svc-a"}, "build", nil)
 		assert.NoError(t, err)
 	})
 	assert.Contains(t, out, "1 package")
 }
-
-// ---------------------------------------------------------------------------
-// runPhaseCommand — affected flag (in git workspace)
-// ---------------------------------------------------------------------------
 
 func TestRunPhaseCommand_AffectedNoChanges(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -2682,7 +2463,7 @@ func TestRunPhaseCommand_AffectedNoChanges(t *testing.T) {
 	t.Cleanup(func() { buildCmd.Flags().Set("affected", "false") })
 
 	out := captureStdout(t, func() {
-		err := runPhaseCommand(buildCmd, nil, "build")
+		err := runPhaseCommand(buildCmd, nil, "build", nil)
 		assert.NoError(t, err)
 	})
 	assert.Contains(t, out, "No affected packages")
@@ -2703,15 +2484,11 @@ func TestRunPhaseCommand_AffectedWithChanges(t *testing.T) {
 	t.Cleanup(func() { buildCmd.Flags().Set("affected", "false") })
 
 	out := captureStdout(t, func() {
-		err := runPhaseCommand(buildCmd, nil, "build")
+		err := runPhaseCommand(buildCmd, nil, "build", nil)
 		assert.NoError(t, err)
 	})
 	assert.Contains(t, out, "Running build")
 }
-
-// ---------------------------------------------------------------------------
-// runValidate — all branches
-// ---------------------------------------------------------------------------
 
 func TestRunValidate_AllValid(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -2804,10 +2581,6 @@ func TestRunValidate_WithParseErrors(t *testing.T) {
 	_ = out // parse errors are printed
 }
 
-// ---------------------------------------------------------------------------
-// runStatus — all branches
-// ---------------------------------------------------------------------------
-
 func TestRunStatus_FullDashboard(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspaceWithRuntime(t, dir)
@@ -2865,10 +2638,6 @@ func TestRunStatus_NoPackages(t *testing.T) {
 	})
 	assert.Contains(t, out, "No packages found")
 }
-
-// ---------------------------------------------------------------------------
-// runInit — branches
-// ---------------------------------------------------------------------------
 
 func TestRunInit_WithRootFlag(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -2968,10 +2737,6 @@ func TestRunInit_NoWorkspaceCreatesOne(t *testing.T) {
 	assert.FileExists(t, filepath.Join(dir, "takumi-pkg.yaml"))
 }
 
-// ---------------------------------------------------------------------------
-// resolveAgent branches
-// ---------------------------------------------------------------------------
-
 func TestResolveAgent_ValidFlag(t *testing.T) {
 	initCmd.Flags().Set("agent", "cursor")
 	t.Cleanup(func() { initCmd.Flags().Set("agent", "") })
@@ -3010,16 +2775,12 @@ func TestPrintDryRun_TargetedPackage(t *testing.T) {
 	require.NoError(t, err)
 
 	out := captureStdout(t, func() {
-		err := printDryRun(ws, []string{"svc-a"}, "build", false)
+		err := printDryRun(ws, executor.RunOptions{Phase: "build", Packages: []string{"svc-a"}, Parallel: ws.Config.Workspace.Settings.Parallel})
 		assert.NoError(t, err)
 	})
 	assert.Contains(t, out, "svc-a")
 	assert.NotContains(t, out, "svc-b")
 }
-
-// ---------------------------------------------------------------------------
-// runRemove — delete flag with existing disk path
-// ---------------------------------------------------------------------------
 
 func TestRunRemove_DeleteExistingPath(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -3080,9 +2841,6 @@ func TestAgentByName_AllAgents(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// agentNames
-// ---------------------------------------------------------------------------
 func TestPrintFindings_Errors(t *testing.T) {
 	findings := []config.Finding{
 		{Severity: config.SeverityError, Field: "name", Message: "required"},
@@ -3107,13 +2865,6 @@ func TestPrintFindings_WarningsOnly(t *testing.T) {
 	assert.Contains(t, out, "empty")
 }
 
-// ---------------------------------------------------------------------------
-// takumiMDContent
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
-// writeTakumiMD
-// ---------------------------------------------------------------------------
-
 func TestWriteTakumiMD_Success(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".takumi"), 0755))
@@ -3128,10 +2879,6 @@ func TestWriteTakumiMD_Success(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "test-ws")
 }
-
-// ---------------------------------------------------------------------------
-// mapFilesToPackages — file outside any package
-// ---------------------------------------------------------------------------
 
 func TestMapFilesToPackages_OutsidePackage(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -3158,10 +2905,6 @@ func TestMapFilesToPackages_InsidePackage(t *testing.T) {
 	assert.True(t, result["svc-a"])
 }
 
-// ---------------------------------------------------------------------------
-// runCheckout — path flag (relative)
-// ---------------------------------------------------------------------------
-
 func TestRunCheckout_RelativePathFlag(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspace(t, dir)
@@ -3183,18 +2926,10 @@ func TestRunCheckout_RelativePathFlag(t *testing.T) {
 	assert.DirExists(t, filepath.Join(dir, "custom-dir"))
 }
 
-// ---------------------------------------------------------------------------
-// detectGitBranch
-// ---------------------------------------------------------------------------
-
 func TestDetectGitBranch_NoGit(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	assert.Equal(t, "main", detectGitBranch(dir))
 }
-
-// ---------------------------------------------------------------------------
-// initWorkspace — with agent
-// ---------------------------------------------------------------------------
 
 func TestInitWorkspace_WithClaudeAgent(t *testing.T) {
 	dir := realPath(t, t.TempDir())
@@ -3233,10 +2968,6 @@ func TestInitWorkspace_NoneAgent(t *testing.T) {
 	assert.NotContains(t, out, "CLAUDE.md")
 }
 
-// ---------------------------------------------------------------------------
-// initPackageInDir — branches
-// ---------------------------------------------------------------------------
-
 func TestInitPackageInDir_SubdirCreation(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	setupWorkspace(t, dir)
@@ -3262,10 +2993,6 @@ func TestInitPackageInDir_InRoot(t *testing.T) {
 	assert.Contains(t, out, "Initialized package")
 	assert.FileExists(t, filepath.Join(dir, "takumi-pkg.yaml"))
 }
-
-// ---------------------------------------------------------------------------
-// genCommandIndex — more patterns
-// ---------------------------------------------------------------------------
 
 func TestGenCommandIndex_NestedSubcommands(t *testing.T) {
 	var buf strings.Builder

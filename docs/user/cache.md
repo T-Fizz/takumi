@@ -1,6 +1,6 @@
 # Why did a package rebuild?
 
-Run the [three-package walkthrough](../../examples/quickstart/README.md). The first build executes all three packages. A second build with the same inputs reuses the saved results. Editing a source in shared invalidates shared and changes the dependency key for app.
+Run the [three-package walkthrough](../../examples/quickstart/README.md). The first build executes all three packages. A second build with the same inputs reuses the saved results. Editing a file in `shared` rebuilds both `shared` and its dependent `app`.
 
 Run `takumi build --dry-run` to see which packages would run. Even when you select one package, Takumi checks its dependencies without running them.
 
@@ -16,9 +16,9 @@ Run `takumi build --no-cache` to force a fresh build, even with `cache: true`. T
 
 ## Always run a phase
 
-Use `cache: false` when a phase needs fresh output or depends on inputs Takumi cannot track, such as a remote service, inherited environment variables or files outside the package and its declared dependencies.
+Use `cache: false` for commands that print fresh output or rely on services, inherited environment variables or files outside the package and its declared dependencies.
 
-This example in `takumi-pkg.yaml` creates a custom command called `takumi roadmap`. You can choose another phase name.
+Add this example to `takumi-pkg.yaml` to create a custom command named `takumi roadmap`.
 
 ```yaml
 phases:

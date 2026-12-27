@@ -91,7 +91,6 @@ func runInit(cmd *cobra.Command, args []string) error {
 	wsRoot := workspace.Detect(targetDir)
 
 	if wsRoot == "" {
-		// No workspace found — create one at cwd
 		wsRoot = cwd
 
 		agent, err := resolveAgent(cmd)

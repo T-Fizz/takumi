@@ -116,18 +116,16 @@ func setupAgentConfig(wsRoot string, agent *AgentType) error {
 
 // takumiMDContent returns the content for .takumi/TAKUMI.md.
 func takumiMDContent(wsName string) string {
-	return fmt.Sprintf(`# Takumi (匠) — Workspace: %s
-
-You are working in a Takumi workspace — an AI-aware, language-agnostic package builder.
+	return fmt.Sprintf(`# Takumi workspace %s
 
 ## Commands (use these instead of raw shell commands)
 
 | Command | Purpose |
 |---------|---------|
-| takumi status | Workspace health dashboard (ALWAYS run first in a new session) |
+| takumi status | List workspace packages (ALWAYS run first in a new session) |
 | takumi build [packages...] | Build packages in dependency order (not go build, npm run build, etc.) |
 | takumi test [packages...] | Run tests in dependency order (not pytest, go test, vitest, etc.) |
-| takumi <phase> [packages...] | Run ANY phase as a top-level command: deploy, lint, dev, etc. |
+| takumi <phase> [packages...] | Run a configured phase, such as lint |
 | takumi pipeline <name> | Run a validated workspace pipeline with explicit gates |
 | takumi affected | List packages affected by changes (scope your work before building) |
 | takumi graph | Dependency DAG with topological levels (not grep for imports) |
@@ -136,37 +134,37 @@ You are working in a Takumi workspace — an AI-aware, language-agnostic package
 | takumi review | Run AI code review of workspace changes |
 | takumi init | Scaffold a new workspace or package config |
 
-Every phase defined in any takumi-pkg.yaml is a top-level command. If a package defines a
-deploy phase, `+"`takumi deploy`"+` just works — no need for `+"`takumi run`"+`.
+Use takumi lint for a lint phase defined in takumi-pkg.yaml.
+If a phase shares a name with a built-in command, use takumi run <phase>.
 
 ## Workflow
 
-1. `+"`takumi status`"+` — understand workspace state and packages
-2. `+"`takumi affected --since main`"+` — scope what changed
-3. `+"`takumi build --affected`"+` — build only what changed
-4. `+"`takumi test --affected`"+` — test only what changed
-5. On failure → read logs in .takumi/logs/ → fix → repeat from 3
+1. Run takumi status to check the workspace and available packages.
+2. Check takumi affected before building. It compares tracked files with HEAD.
+3. Run takumi build --affected.
+4. Run takumi test --affected.
+5. On failure, read the log in .takumi/logs/, fix the cause and repeat from 3.
 
 If `+"`takumi status`"+` lists a pipeline that matches the requested workflow, use it instead
 of manually sequencing its phases. Never pass `+"`--yes`"+` for a confirmation stage unless
 the user or the CI approval policy explicitly authorized the side effect.
 
-## When NOT to use raw commands
+## Project commands
 
-- See go.mod/package.json/pytest.ini? Use takumi build / takumi test, not language tools
-- Need to deploy? Use takumi deploy, not fly deploy / vercel deploy
-- Need to lint? Use takumi lint, not eslint / ruff
-- Need to install dependencies for an interpreted language (Python, Node, Ruby)? Edit the manifest, then takumi env setup to sync into the managed env. Prefer this over raw pip install / npm install
-- New source directory? Create a takumi-pkg.yaml before building, or run takumi init
-- Changed a config? Run takumi validate to check for errors
-- Adding a dependency between packages? Add to dependencies in takumi-pkg.yaml, verify with takumi validate
+- Use the build and test phases configured in takumi-pkg.yaml.
+- For a configured deployment, use takumi deploy. Do not call fly deploy or vercel deploy directly.
+- For a configured lint phase, use takumi lint. Do not call eslint or ruff directly.
+- For managed environments (Python, Node, Ruby), edit the manifest and run takumi env setup. Prefer this over raw pip install or npm install.
+- For a new package, create takumi-pkg.yaml or run takumi init.
+- After editing a manifest, run takumi validate to check for errors.
+- List workspace dependencies in takumi-pkg.yaml.
 
-## When raw tools ARE appropriate
+## Other tools
 
 - Interactive work: REPLs (python, node), debuggers (dlv, pdb), one-off scripts
-- Git operations: commits, branches, merges — VCS is outside Takumi's scope
+- Git operations are outside Takumi's scope. Use Git for commits, branches and merges.
 - User explicitly requests a specific raw command with custom flags
-- No takumi.yaml exists yet — raw tools until takumi init is run
+- No takumi.yaml exists yet. Use raw tools until setup with takumi init.
 
 ## Config locations
 
@@ -179,13 +177,13 @@ the user or the CI approval policy explicitly authorized the side effect.
 
 ## Rules
 
-- For interpreted languages (Python, Node, Ruby), prefer takumi env setup over raw pip install / npm install — Takumi manages isolated envs in .takumi/envs/<pkg>/. Compiled languages (Go, Rust, C) fetch deps at build time and don't need this.
-- Never build/test with raw language commands — takumi handles dependency order and caching
-- Use `+"`takumi checkout <url>`"+` to add repos, not git clone
-- Use `+"`takumi remove <pkg>`"+` to remove packages, not rm -rf
+- Takumi stores managed environments in .takumi/envs/<pkg>/. Compiled languages like Go can fetch deps at build time.
+- Never build/test with raw language commands. Takumi handles dependency order and caching.
+- Use takumi checkout <url> to add repos, not git clone
+- Use takumi remove <pkg> to remove a package.
 - Check `+"`takumi status`"+` at the start of every new session
 - After modifying source, check `+"`takumi affected`"+` before building everything
-- Prefer a declared pipeline for release workflows; do not bypass its gates with raw commands
+- Use the declared release pipeline and respect its confirmation steps.
 `, wsName)
 }
 

@@ -15,10 +15,6 @@ import (
 	"github.com/tfitz/takumi/src/workspace"
 )
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 // setupWorkspace creates a minimal takumi workspace in a temp dir and chdir to it.
 // Returns the workspace root and a cleanup function that restores the original cwd.
 func setupWorkspace(t *testing.T) string {
@@ -114,10 +110,6 @@ func makeRequest(args map[string]any) gomcp.CallToolRequest {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// loadWorkspace tests
-// ---------------------------------------------------------------------------
-
 // chdirT changes cwd to dir and restores the original cwd at test end.
 func chdirT(t *testing.T, dir string) {
 	t.Helper()
@@ -144,10 +136,6 @@ func TestLoadWorkspace_NoWorkspace(t *testing.T) {
 	assert.Nil(t, ws)
 	assert.Contains(t, err.Error(), "no takumi workspace")
 }
-
-// ---------------------------------------------------------------------------
-// handleStatus tests
-// ---------------------------------------------------------------------------
 
 func TestHandleStatus_Basic(t *testing.T) {
 	setupWorkspace(t)
@@ -195,10 +183,6 @@ func TestHandleStatus_NoWorkspace(t *testing.T) {
 	assert.Contains(t, text, "takumi init")
 	assert.Contains(t, text, "not a Takumi workspace")
 }
-
-// ---------------------------------------------------------------------------
-// handlePhase tests (build/test)
-// ---------------------------------------------------------------------------
 
 func TestHandleBuild_Success(t *testing.T) {
 	setupWorkspace(t)
@@ -294,7 +278,6 @@ func TestHandleTest_MultiplePackages(t *testing.T) {
 func TestHandleTest_AffectedFlag(t *testing.T) {
 	dir := setupGitWorkspace(t)
 
-	// Modify lib — api depends on lib so both should be tested
 	os.WriteFile(filepath.Join(dir, "lib", "main.go"), []byte("package lib\n// changed\n"), 0644)
 
 	result, err := handleTest(context.Background(), makeRequest(map[string]any{
@@ -341,7 +324,6 @@ func TestHandleTest_CachedOnSecondRun(t *testing.T) {
 	text1 := result1.Content[0].(gomcp.TextContent).Text
 	assert.Contains(t, text1, "Test completed: 1 passed")
 
-	// Second run — should be cached
 	result2, err := handleTest(context.Background(), makeRequest(nil))
 	require.NoError(t, err)
 	text2 := result2.Content[0].(gomcp.TextContent).Text
@@ -405,10 +387,6 @@ func TestHandleBuild_RecordsMetrics(t *testing.T) {
 	assert.Equal(t, "build", metrics.Runs[0].Phase)
 }
 
-// ---------------------------------------------------------------------------
-// handleValidate tests
-// ---------------------------------------------------------------------------
-
 func TestHandleValidate_AllValid(t *testing.T) {
 	setupWorkspace(t)
 	result, err := handleValidate(context.Background(), makeRequest(nil))
@@ -434,10 +412,6 @@ func TestHandleValidate_WithErrors(t *testing.T) {
 	text := result.Content[0].(gomcp.TextContent).Text
 	assert.Contains(t, text, "workspace.name")
 }
-
-// ---------------------------------------------------------------------------
-// handleGraph tests
-// ---------------------------------------------------------------------------
 
 func TestHandleGraph_SinglePackage(t *testing.T) {
 	setupWorkspace(t)
@@ -474,10 +448,6 @@ func TestHandleGraph_NoWorkspace(t *testing.T) {
 	assert.True(t, result.IsError)
 }
 
-// ---------------------------------------------------------------------------
-// handleAffected tests
-// ---------------------------------------------------------------------------
-
 func TestHandleAffected_NoWorkspace(t *testing.T) {
 	dir := t.TempDir()
 	chdirT(t, dir)
@@ -486,10 +456,6 @@ func TestHandleAffected_NoWorkspace(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, result.IsError)
 }
-
-// ---------------------------------------------------------------------------
-// Helper function tests
-// ---------------------------------------------------------------------------
 
 func TestCapitalize(t *testing.T) {
 	assert.Equal(t, "Build", capitalize("build"))
@@ -554,10 +520,6 @@ func TestMapFilesToPackages_NoMatch(t *testing.T) {
 	assert.Empty(t, affected)
 }
 
-// ---------------------------------------------------------------------------
-// handleStatus with sources
-// ---------------------------------------------------------------------------
-
 func TestHandleStatus_WithSources(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".takumi"), 0755))
@@ -588,10 +550,6 @@ func TestHandleStatus_WithSources(t *testing.T) {
 	assert.Contains(t, text, "missing")
 }
 
-// ---------------------------------------------------------------------------
-// Tool definition tests
-// ---------------------------------------------------------------------------
-
 func TestToolDefinitions(t *testing.T) {
 	tools := []struct {
 		tool gomcp.Tool
@@ -610,10 +568,6 @@ func TestToolDefinitions(t *testing.T) {
 		assert.NotEmpty(t, tt.tool.Description, "tool %s should have description", tt.name)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// handleValidate with unresolved deps
-// ---------------------------------------------------------------------------
 
 func TestHandleValidate_UnresolvedDeps(t *testing.T) {
 	dir := t.TempDir()
@@ -639,10 +593,6 @@ dependencies:
 	text := result.Content[0].(gomcp.TextContent).Text
 	assert.Contains(t, text, "nonexistent")
 }
-
-// ---------------------------------------------------------------------------
-// Git-backed workspace helper
-// ---------------------------------------------------------------------------
 
 // setupGitWorkspace creates a workspace inside a git repo with an initial commit.
 func setupGitWorkspace(t *testing.T) string {
@@ -715,10 +665,6 @@ phases:
 	return dir
 }
 
-// ---------------------------------------------------------------------------
-// handleAffected with git
-// ---------------------------------------------------------------------------
-
 func TestHandleAffected_NoChanges(t *testing.T) {
 	setupGitWorkspace(t)
 	result, err := handleAffected(context.Background(), makeRequest(nil))
@@ -746,7 +692,6 @@ func TestHandleAffected_WithChanges(t *testing.T) {
 func TestHandleAffected_TransitiveDeps(t *testing.T) {
 	dir := setupGitWorkspace(t)
 
-	// Modify lib — api depends on lib so should be transitively affected
 	os.WriteFile(filepath.Join(dir, "lib", "main.go"), []byte("package lib\n// changed\n"), 0644)
 
 	result, err := handleAffected(context.Background(), makeRequest(nil))
@@ -768,10 +713,6 @@ func TestHandleAffected_CustomSince(t *testing.T) {
 	text := result.Content[0].(gomcp.TextContent).Text
 	assert.Contains(t, text, "No changed files since HEAD")
 }
-
-// ---------------------------------------------------------------------------
-// handlePhase — affected flag with git
-// ---------------------------------------------------------------------------
 
 func TestHandleBuild_AffectedFlag(t *testing.T) {
 	dir := setupGitWorkspace(t)
@@ -813,10 +754,6 @@ func TestHandleBuild_NoCacheFlag(t *testing.T) {
 	text := result.Content[0].(gomcp.TextContent).Text
 	assert.Contains(t, text, "Build completed")
 }
-
-// ---------------------------------------------------------------------------
-// handlePhase — build failure
-// ---------------------------------------------------------------------------
 
 func TestHandleBuild_Failure(t *testing.T) {
 	dir := t.TempDir()
@@ -860,10 +797,6 @@ func TestHandleBuild_MultiplePackages(t *testing.T) {
 	assert.Contains(t, text, "lib")
 	assert.Contains(t, text, "api")
 }
-
-// ---------------------------------------------------------------------------
-// handleValidate — version set, parse errors, warnings-only
-// ---------------------------------------------------------------------------
 
 func TestHandleValidate_VersionSet(t *testing.T) {
 	dir := t.TempDir()
@@ -987,10 +920,6 @@ dependencies:
 	assert.Contains(t, text, "cycle")
 }
 
-// ---------------------------------------------------------------------------
-// gitChangedFiles tests
-// ---------------------------------------------------------------------------
-
 func TestGitChangedFiles_NoRepo(t *testing.T) {
 	dir := t.TempDir()
 	_, err := workspace.ChangedFiles(dir, "HEAD")
@@ -1013,10 +942,6 @@ func TestGitChangedFiles_WithChanges(t *testing.T) {
 	assert.Contains(t, files, "lib/main.go")
 }
 
-// ---------------------------------------------------------------------------
-// handlePhase — affected with git failure
-// ---------------------------------------------------------------------------
-
 func TestHandleBuild_AffectedNoGit(t *testing.T) {
 	setupWorkspace(t) // no git repo
 	result, err := handleBuild(context.Background(), makeRequest(map[string]any{
@@ -1028,10 +953,6 @@ func TestHandleBuild_AffectedNoGit(t *testing.T) {
 	assert.Contains(t, text, "failed to determine affected")
 }
 
-// ---------------------------------------------------------------------------
-// handleAffected — git error
-// ---------------------------------------------------------------------------
-
 func TestHandleAffected_GitError(t *testing.T) {
 	setupWorkspace(t) // no git repo
 	result, err := handleAffected(context.Background(), makeRequest(nil))
@@ -1040,10 +961,6 @@ func TestHandleAffected_GitError(t *testing.T) {
 	text := result.Content[0].(gomcp.TextContent).Text
 	assert.Contains(t, text, "failed to get changed files")
 }
-
-// ---------------------------------------------------------------------------
-// handleGraph — cycle detection
-// ---------------------------------------------------------------------------
 
 func TestHandleGraph_CycleDetection(t *testing.T) {
 	dir := t.TempDir()
@@ -1075,10 +992,6 @@ dependencies:
 	assert.Contains(t, text, "cycle")
 }
 
-// ---------------------------------------------------------------------------
-// handleStatus — no packages, no sources, no agent
-// ---------------------------------------------------------------------------
-
 func TestHandleStatus_MinimalWorkspace(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".takumi"), 0755))
@@ -1097,10 +1010,6 @@ func TestHandleStatus_MinimalWorkspace(t *testing.T) {
 	assert.NotContains(t, text, "Sources")
 	assert.NotContains(t, text, "AI Agent")
 }
-
-// ---------------------------------------------------------------------------
-// handlePhase — cached results
-// ---------------------------------------------------------------------------
 
 func TestLoadWorkspace_LoadError(t *testing.T) {
 	// A corrupt takumi.yaml should make workspace.Load return an error
@@ -1147,7 +1056,6 @@ func TestHandleValidate_VersionSetMissingFile(t *testing.T) {
 
 	chdirT(t, dir)
 
-	// Should succeed — missing file is just skipped
 	result, err := handleValidate(context.Background(), makeRequest(nil))
 	require.NoError(t, err)
 	require.False(t, result.IsError)
@@ -1156,7 +1064,6 @@ func TestHandleValidate_VersionSetMissingFile(t *testing.T) {
 func TestHandleStatus_SourceDefaultPath(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".takumi"), 0755))
-	// Source without explicit path — should use name as path
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "my-src"), 0755))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "takumi.yaml"), []byte(`workspace:
   name: src-ws
@@ -1176,22 +1083,16 @@ func TestHandleStatus_SourceDefaultPath(t *testing.T) {
 func TestHandleBuild_CachedOnSecondRun(t *testing.T) {
 	setupWorkspace(t)
 
-	// First run — builds
 	result1, err := handleBuild(context.Background(), makeRequest(nil))
 	require.NoError(t, err)
 	text1 := result1.Content[0].(gomcp.TextContent).Text
 	assert.Contains(t, text1, "Build completed: 1 passed")
 
-	// Second run — should be cached
 	result2, err := handleBuild(context.Background(), makeRequest(nil))
 	require.NoError(t, err)
 	text2 := result2.Content[0].(gomcp.TextContent).Text
 	assert.Contains(t, text2, "cached")
 }
-
-// ---------------------------------------------------------------------------
-// Combined flag tests
-// ---------------------------------------------------------------------------
 
 func TestHandleBuild_AffectedNoCache(t *testing.T) {
 	dir := setupGitWorkspace(t)
@@ -1247,7 +1148,6 @@ func TestBuildThenTest_SameWorkspace(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, buildResult.IsError)
 
-	// Test in same workspace — should work with existing state
 	testResult, err := handleTest(context.Background(), makeRequest(nil))
 	require.NoError(t, err)
 	require.False(t, testResult.IsError)
@@ -1264,10 +1164,6 @@ func TestBuildThenTest_SameWorkspace(t *testing.T) {
 	require.NoError(t, json.Unmarshal(data, &metrics))
 	assert.GreaterOrEqual(t, len(metrics.Runs), 2)
 }
-
-// ---------------------------------------------------------------------------
-// Affected edge cases
-// ---------------------------------------------------------------------------
 
 func TestHandleAffected_DeletedFile(t *testing.T) {
 	dir := setupGitWorkspace(t)

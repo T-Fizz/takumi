@@ -254,7 +254,7 @@ func printPipelinePlan(name string, stages []executor.StageSummary) {
 		if !stage.Cache {
 			details = append(details, "cache disabled")
 		}
-		fmt.Printf("  %d. %s — %s\n", index+1, ui.Bold.Render(stage.Name), strings.Join(details, "; "))
+		fmt.Printf("  %d. %s: %s\n", index+1, ui.Bold.Render(stage.Name), strings.Join(details, "; "))
 	}
 	fmt.Println()
 }
@@ -272,15 +272,15 @@ func printPipelineSummary(summary executor.RunSummary) {
 		case "failed":
 			fmt.Println(ui.Cross(stage.Name))
 		case "blocked":
-			fmt.Println(ui.Warn(stage.Name + " — confirmation required"))
+			fmt.Println(ui.Warn(stage.Name + ": confirmation required"))
 		default:
-			fmt.Println(ui.Muted.Render(stage.Name + " — not run"))
+			fmt.Println(ui.Muted.Render(stage.Name + ": not run"))
 		}
 		for _, result := range stage.Results {
 			if result.Status == "failed" {
 				fmt.Printf("    %s exit %d", result.Package, result.ExitCode)
 				if result.LogFile != "" {
-					fmt.Printf(" — %s", result.LogFile)
+					fmt.Printf(": %s", result.LogFile)
 				}
 				fmt.Println()
 				if result.Diagnostic != "" {

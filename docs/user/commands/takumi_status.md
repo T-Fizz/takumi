@@ -1,11 +1,10 @@
 ## takumi status
 
-Show workspace health dashboard
+Show packages and recent builds
 
 ### Synopsis
 
-Display a full workspace health overview including package count, environment
-status, version-set health, and recent build results.
+List workspace packages, runtime environments, pipelines and recent builds.
 
 ```
 takumi status [flags]
@@ -19,4 +18,4 @@ takumi status [flags]
 
 ### SEE ALSO
 
-* [takumi](takumi.md)	 - Takumi (匠) — AI-aware, language-agnostic package builder
+* [takumi](takumi.md)	 - Run project commands in dependency order

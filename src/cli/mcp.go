@@ -26,7 +26,7 @@ func init() {
 var mcpCmd = &cobra.Command{
 	Use:   "mcp",
 	Short: "Model Context Protocol integration",
-	Long:  `Commands for MCP server integration with AI agents.`,
+	Long:  `Serve workspace tools and resources, register a client or read a resource.`,
 }
 
 var mcpResourcesCmd = &cobra.Command{
@@ -81,7 +81,7 @@ func runMCPServe(cmd *cobra.Command, args []string) error {
 var mcpInstallCmd = &cobra.Command{
 	Use:   "install",
 	Short: "Register Takumi as a global MCP server for AI agents",
-	Long:  "Register a global stdio server. Default retains the historical ~/.claude/claude_desktop_config.json location. Select an explicit client for new installations.",
+	Long:  "Choose a client with --agent and preview the change with --dry-run. Without --agent, Takumi writes to ~/.claude/claude_desktop_config.json.",
 	RunE:  runMCPInstall,
 }
 

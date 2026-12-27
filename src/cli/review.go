@@ -33,22 +33,14 @@ func init() {
 
 var reviewCmd = &cobra.Command{
 	Use:   "review",
-	Short: "Run a thorough code review of all workspace changes",
-	Long: `Analyze all uncommitted or branched changes in the workspace using an AI
-sub-agent. The agent can read files, run commands, and explore the codebase
-to produce a thorough code review document.
+	Short: "Review workspace changes with Anthropic or OpenAI",
+	Long: `Send changes since the base ref to a model for review. The reviewer can
+read files and run commands. The default base is HEAD.
 
-Supports multiple LLM providers. Set one of:
-  ANTHROPIC_API_KEY  — uses Anthropic (Claude models)
-  OPENAI_API_KEY     — uses OpenAI (GPT models)
-
-Or specify explicitly with --provider and --model.`,
+Set ANTHROPIC_API_KEY or OPENAI_API_KEY. Use --provider and --model
+to choose which service and model to use.`,
 	RunE: runReview,
 }
-
-// ---------------------------------------------------------------------------
-// Review tools
-// ---------------------------------------------------------------------------
 
 func reviewTools(wsRoot string) []agent.Tool {
 	return []agent.Tool{
@@ -148,10 +140,6 @@ func reviewTools(wsRoot string) []agent.Tool {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Review command
-// ---------------------------------------------------------------------------
-
 func runReview(cmd *cobra.Command, args []string) error {
 	if err := loadDotEnv(); err != nil {
 		return err
@@ -204,7 +192,7 @@ func runReview(cmd *cobra.Command, args []string) error {
 			pkgContext.WriteString(fmt.Sprintf(" (deps: %s)", strings.Join(pkg.Config.Dependencies, ", ")))
 		}
 		if pkg.Config.AI != nil && pkg.Config.AI.Description != "" {
-			pkgContext.WriteString(fmt.Sprintf(" — %s", pkg.Config.AI.Description))
+			fmt.Fprintf(&pkgContext, " (%s)", pkg.Config.AI.Description)
 		}
 		pkgContext.WriteString("\n")
 	}
@@ -236,7 +224,7 @@ Your workflow:
 1. Read the diff to understand what changed
 2. Use read_file to examine the full context of changed files
 3. Use run_command to check for test coverage, grep for related patterns, etc.
-4. Investigate anything suspicious — don't just review the diff in isolation
+4. Check callers and tests for each suspected issue
 
 Your review MUST cover ALL of these categories:
 1. Critical Issues (bugs, logic errors, data loss risks, security vulnerabilities)
@@ -332,10 +320,6 @@ When done, call review_complete with the full markdown review document.`
 
 	return nil
 }
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 func toolCallSummary(name string, input map[string]any) string {
 	switch name {

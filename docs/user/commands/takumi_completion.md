@@ -16,7 +16,7 @@ See each sub-command's help for details on how to use the generated script.
 
 ### SEE ALSO
 
-* [takumi](takumi.md)	 - Takumi (匠) — AI-aware, language-agnostic package builder
+* [takumi](takumi.md)	 - Run project commands in dependency order
 * [takumi completion bash](takumi_completion_bash.md)	 - Generate the autocompletion script for bash
 * [takumi completion fish](takumi_completion_fish.md)	 - Generate the autocompletion script for fish
 * [takumi completion powershell](takumi_completion_powershell.md)	 - Generate the autocompletion script for powershell
