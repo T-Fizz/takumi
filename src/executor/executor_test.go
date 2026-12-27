@@ -45,10 +45,6 @@ func setupTestWorkspace(t *testing.T, packages map[string]*config.PackageConfig)
 	return &workspace.Info{Root: root, Config: wsCfg, Packages: pkgs}
 }
 
-// ---------------------------------------------------------------------------
-// 1. TestRun_SinglePackage
-// ---------------------------------------------------------------------------
-
 func TestRun_SinglePackage(t *testing.T) {
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
 		"alpha": {
@@ -69,10 +65,6 @@ func TestRun_SinglePackage(t *testing.T) {
 	assert.Nil(t, results[0].Error)
 	assert.False(t, results[0].CacheHit)
 }
-
-// ---------------------------------------------------------------------------
-// 2. TestRun_DependencyOrder
-// ---------------------------------------------------------------------------
 
 func TestRun_DependencyOrder(t *testing.T) {
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
@@ -105,12 +97,7 @@ func TestRun_DependencyOrder(t *testing.T) {
 	assert.Equal(t, "app", results[1].Package)
 }
 
-// ---------------------------------------------------------------------------
-// 3. TestRun_ParallelExecution
-// ---------------------------------------------------------------------------
-
 func TestRun_ParallelExecution(t *testing.T) {
-	// Three independent packages — all at the same level.
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
 		"svc-a": {
 			Package: config.PackageMeta{Name: "svc-a", Version: "1.0.0"},
@@ -143,10 +130,6 @@ func TestRun_ParallelExecution(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// 4. TestRun_FailureStopsExecution
-// ---------------------------------------------------------------------------
-
 func TestRun_FailureStopsExecution(t *testing.T) {
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
 		"base": {
@@ -174,10 +157,6 @@ func TestRun_FailureStopsExecution(t *testing.T) {
 	assert.NotEqual(t, 0, results[0].ExitCode)
 }
 
-// ---------------------------------------------------------------------------
-// 5. TestRun_NoPhase
-// ---------------------------------------------------------------------------
-
 func TestRun_NoPhase(t *testing.T) {
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
 		"nophase": {
@@ -190,15 +169,10 @@ func TestRun_NoPhase(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 
-	// Should succeed silently — no error, exit code 0, no log file.
 	assert.Equal(t, 0, results[0].ExitCode)
 	assert.Nil(t, results[0].Error)
 	assert.Empty(t, results[0].LogFile)
 }
-
-// ---------------------------------------------------------------------------
-// 6. TestRun_TargetPackages
-// ---------------------------------------------------------------------------
 
 func TestRun_TargetPackages(t *testing.T) {
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
@@ -224,10 +198,6 @@ func TestRun_TargetPackages(t *testing.T) {
 	require.Len(t, results, 1)
 	assert.Equal(t, "included", results[0].Package)
 }
-
-// ---------------------------------------------------------------------------
-// 7. TestRun_PreAndPostCommands
-// ---------------------------------------------------------------------------
 
 func TestRun_PreAndPostCommands(t *testing.T) {
 	stampDir := t.TempDir()
@@ -284,7 +254,8 @@ func TestRun_PreFails_SkipsCommandsAndPost(t *testing.T) {
 		},
 	})
 
-	results, _ := Run(ws, RunOptions{Phase: "build"})
+	results, err := Run(ws, RunOptions{Phase: "build"})
+	require.Error(t, err)
 	require.Len(t, results, 1)
 	assert.Equal(t, 7, results[0].ExitCode, "exit code must come from the failing Pre command")
 
@@ -310,17 +281,14 @@ func TestRun_PostFails_ReturnsPostExitCode(t *testing.T) {
 		},
 	})
 
-	results, _ := Run(ws, RunOptions{Phase: "build"})
+	results, err := Run(ws, RunOptions{Phase: "build"})
+	require.Error(t, err)
 	require.Len(t, results, 1)
 	assert.Equal(t, 9, results[0].ExitCode, "exit code must come from the failing Post command")
 
 	_, cmdErr := os.Stat(filepath.Join(stampDir, "cmd.txt"))
 	assert.NoError(t, cmdErr, "Commands stage must have run before Post failed")
 }
-
-// ---------------------------------------------------------------------------
-// 8. TestRun_RuntimeEnvInjection
-// ---------------------------------------------------------------------------
 
 func TestRun_RuntimeEnvInjection(t *testing.T) {
 	stampDir := t.TempDir()
@@ -349,10 +317,6 @@ func TestRun_RuntimeEnvInjection(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "takumi_test_value", strings.TrimSpace(string(out)))
 }
-
-// ---------------------------------------------------------------------------
-// 9. TestRun_LogCapture
-// ---------------------------------------------------------------------------
 
 func TestRun_LogCapture(t *testing.T) {
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
@@ -538,10 +502,6 @@ func TestBudgetWriterBoundsTerminalOutput(t *testing.T) {
 	assert.Equal(t, "12345\n... see log\n", output.String(), "the notice should be emitted only once")
 }
 
-// ---------------------------------------------------------------------------
-// 10. TestRun_CacheHit
-// ---------------------------------------------------------------------------
-
 func TestRun_CacheHit(t *testing.T) {
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
 		"cached": {
@@ -552,22 +512,16 @@ func TestRun_CacheHit(t *testing.T) {
 		},
 	})
 
-	// First run — cache miss
 	results1, err := Run(ws, RunOptions{Phase: "build"})
 	require.NoError(t, err)
 	require.Len(t, results1, 1)
 	assert.False(t, results1[0].CacheHit, "first run should be a cache miss")
 
-	// Second run — cache hit (nothing changed)
 	results2, err := Run(ws, RunOptions{Phase: "build"})
 	require.NoError(t, err)
 	require.Len(t, results2, 1)
 	assert.True(t, results2[0].CacheHit, "second run should be a cache hit")
 }
-
-// ---------------------------------------------------------------------------
-// 11. TestRun_CacheMissOnChange
-// ---------------------------------------------------------------------------
 
 func TestRun_CacheMissOnChange(t *testing.T) {
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
@@ -579,7 +533,6 @@ func TestRun_CacheMissOnChange(t *testing.T) {
 		},
 	})
 
-	// First run — cache miss
 	results1, err := Run(ws, RunOptions{Phase: "build"})
 	require.NoError(t, err)
 	assert.False(t, results1[0].CacheHit)
@@ -588,16 +541,11 @@ func TestRun_CacheMissOnChange(t *testing.T) {
 	srcFile := filepath.Join(ws.Packages["mutable"].Dir, "main.go")
 	os.WriteFile(srcFile, []byte("package main\n// changed\n"), 0644)
 
-	// Third run — should be a cache miss because the source file changed
 	results2, err := Run(ws, RunOptions{Phase: "build"})
 	require.NoError(t, err)
 	require.Len(t, results2, 1)
 	assert.False(t, results2[0].CacheHit, "should be cache miss after file change")
 }
-
-// ---------------------------------------------------------------------------
-// 12. TestRun_NoCache
-// ---------------------------------------------------------------------------
 
 func TestRun_NoCache(t *testing.T) {
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
@@ -614,16 +562,11 @@ func TestRun_NoCache(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, results1[0].CacheHit)
 
-	// Second run with NoCache — should NOT be a cache hit
 	results2, err := Run(ws, RunOptions{Phase: "build", NoCache: true})
 	require.NoError(t, err)
 	require.Len(t, results2, 1)
 	assert.False(t, results2[0].CacheHit, "NoCache should bypass cache")
 }
-
-// ---------------------------------------------------------------------------
-// 13. TestRecordMetrics_WritesJSON
-// ---------------------------------------------------------------------------
 
 func TestRecordMetrics_WritesJSON(t *testing.T) {
 	root := t.TempDir()
@@ -661,10 +604,6 @@ func TestRecordMetrics_WritesJSON(t *testing.T) {
 	assert.NotEmpty(t, metrics.Runs[0].Timestamp)
 }
 
-// ---------------------------------------------------------------------------
-// 14. TestRecordMetrics_AppendsToExisting
-// ---------------------------------------------------------------------------
-
 func TestRecordMetrics_AppendsToExisting(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, workspace.MarkerDir), 0755)
@@ -693,10 +632,6 @@ func TestRecordMetrics_AppendsToExisting(t *testing.T) {
 	assert.Equal(t, "second", metrics.Runs[1].Package)
 }
 
-// ---------------------------------------------------------------------------
-// 15. TestRecordMetrics_HandlesCorruptFile
-// ---------------------------------------------------------------------------
-
 func TestRecordMetrics_HandlesCorruptFile(t *testing.T) {
 	root := t.TempDir()
 	markerDir := filepath.Join(root, workspace.MarkerDir)
@@ -721,10 +656,6 @@ func TestRecordMetrics_HandlesCorruptFile(t *testing.T) {
 	require.Len(t, metrics.Runs, 1, "corrupt file should be reset")
 	assert.Equal(t, "recovered", metrics.Runs[0].Package)
 }
-
-// ---------------------------------------------------------------------------
-// 16. TestPrefixWriter
-// ---------------------------------------------------------------------------
 
 func TestPrefixWriter(t *testing.T) {
 	t.Run("single line", func(t *testing.T) {
@@ -784,10 +715,6 @@ func TestPrefixWriter(t *testing.T) {
 		assert.Equal(t, "[n] \n[n] \n", buf.String())
 	})
 }
-
-// ---------------------------------------------------------------------------
-// Additional edge-case tests
-// ---------------------------------------------------------------------------
 
 func TestRun_DependencyOrder_ParallelLevels(t *testing.T) {
 	// Verify that with parallel enabled, independent packages at the same
@@ -901,7 +828,6 @@ func TestRun_ParallelCacheHit(t *testing.T) {
 	}
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{"a": pkgA, "b": pkgB})
 
-	// First run — populates cache
 	results1, err := Run(ws, RunOptions{Phase: "build", Parallel: true})
 	require.NoError(t, err)
 	assert.Len(t, results1, 2)
@@ -909,7 +835,6 @@ func TestRun_ParallelCacheHit(t *testing.T) {
 		assert.False(t, r.CacheHit, "first run should not be cached")
 	}
 
-	// Second run — should be cache hits
 	results2, err := Run(ws, RunOptions{Phase: "build", Parallel: true})
 	require.NoError(t, err)
 	assert.Len(t, results2, 2)
@@ -948,7 +873,6 @@ func TestRun_ParallelNoCache(t *testing.T) {
 	// First run
 	Run(ws, RunOptions{Phase: "build", Parallel: true})
 
-	// Second run with NoCache — should not be cache hits
 	results, err := Run(ws, RunOptions{Phase: "build", Parallel: true, NoCache: true})
 	require.NoError(t, err)
 	for _, r := range results {
@@ -1006,7 +930,6 @@ func TestRun_ComputeKeyErrorFallback(t *testing.T) {
 }
 
 func TestRun_ParallelComputeKeyError(t *testing.T) {
-	// Same as above but in parallel — exercises runCachedLocal error path.
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
 		"good": {
 			Package: config.PackageMeta{Name: "good", Version: "1.0.0"},
@@ -1033,7 +956,7 @@ func TestRun_ParallelComputeKeyError(t *testing.T) {
 
 func TestRun_ParallelWithDepsFromEarlierLevel(t *testing.T) {
 	// base at level 0, app1+app2 at level 1 (parallel).
-	// Exercises the snapshot/depKeys path in runParallelCached.
+	// Exercises dependency keys in parallel levels.
 	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{
 		"base": {
 			Package: config.PackageMeta{Name: "base", Version: "1.0.0"},
@@ -1110,9 +1033,6 @@ func TestRecordMetrics_WriteError(t *testing.T) {
 	assert.Error(t, err, "should fail when metrics file cannot be written")
 }
 
-// TestRun_LogFileCreationFails_RecordsError verifies that when the log path
-// cannot be created (e.g., logs/ exists as a regular file), the package result
-// surfaces a "creating log file" error and skips command execution entirely.
 func TestRun_LogFileCreationFails_RecordsError(t *testing.T) {
 	stampDir := t.TempDir()
 	pkgCfg := config.DefaultPackageConfig("blocked")
@@ -1125,7 +1045,8 @@ func TestRun_LogFileCreationFails_RecordsError(t *testing.T) {
 	logsPath := filepath.Join(ws.Root, ".takumi", "logs")
 	require.NoError(t, os.WriteFile(logsPath, []byte("not a dir"), 0644))
 
-	results, _ := Run(ws, RunOptions{Phase: "build"})
+	results, err := Run(ws, RunOptions{Phase: "build"})
+	require.Error(t, err)
 	require.Len(t, results, 1)
 	require.Error(t, results[0].Error)
 	assert.Contains(t, results[0].Error.Error(), "creating log file")

@@ -1,6 +1,6 @@
 # Takumi Config Reference
 
-Auto-generated from config structures.
+Replace the placeholders with values for your workspace.
 
 ## takumi.yaml (Workspace Config)
 
@@ -17,10 +17,19 @@ workspace:
   version-set:
     file: <string>         # Path to takumi-versions.yaml
   settings:
-    parallel: <bool>       # Enable parallel builds (default: true)
+    parallel: <bool>       # Run independent packages in parallel
   ai:
     agent: <string>        # AI agent (claude, cursor, copilot, windsurf, cline, kiro, codex)
     instructions: <string> # Path to takumi-ai.yaml
+  mcp:                     # Optional
+    resources:
+      roadmap:
+        path: docs/ROADMAP.md
+        description: Current priorities
+    agents:                # Optional. Select with mcp serve --agent reader
+      reader:
+        tools: [takumi_status, takumi_roadmap]
+        resources: [roadmap]
 ```
 
 ## takumi-pkg.yaml (Package Config)
@@ -41,5 +50,12 @@ phases:                    # Build phases
     pre: [<command>]
     commands: [<command>]
     post: [<command>]
+  roadmap:                 # Example custom phase
+    cache: false           # Optional. Defaults to true
+    commands: ['echo "docs/ROADMAP.md"']
+    mcp:                   # Optional. Expose as takumi_roadmap
+      name: roadmap
+      description: Print the roadmap path
+      read_only: true      # Client hint
 ```
 

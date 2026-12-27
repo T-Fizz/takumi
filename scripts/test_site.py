@@ -9,6 +9,17 @@ spec.loader.exec_module(site)
 
 
 class SiteTests(unittest.TestCase):
+    def test_navigation(self):
+        wiki = site.generate()
+        linked = set(site.LINK.findall(wiki["Home.md"]))
+        for path in (site.ROOT / "docs").glob("*/*.md"):
+            self.assertIn(site.title(path.relative_to(site.ROOT)), linked)
+        self.assertIn("Examples-Quickstart-Readme", linked)
+        self.assertNotIn("docs/user/", wiki["Home.md"])
+        self.assertIn("[`takumi mcp serve`](Docs-User-Commands-Takumi-Mcp-Serve)",
+                      wiki["Docs-User-Commands.md"])
+        self.assertEqual(wiki["AI-Agent-Setup.md"], wiki["Docs-User-Ai-Skills.md"])
+
     def test_sync(self):
         with tempfile.TemporaryDirectory() as tmp:
             wiki=Path(tmp)

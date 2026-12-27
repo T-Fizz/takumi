@@ -4,7 +4,7 @@ Regenerate docs from code and config
 
 ### Synopsis
 
-Extract documentation from Cobra commands, config structs, and workspace state.
+Write the command reference, configuration examples and package lists.
 
 ```
 takumi docs generate [flags]
@@ -18,4 +18,4 @@ takumi docs generate [flags]
 
 ### SEE ALSO
 
-* [takumi docs](takumi_docs.md)	 - Auto-generated documentation
+* [takumi docs](takumi_docs.md)	 - Generate and check project documentation

@@ -1,6 +1,6 @@
 ## takumi build
 
-Run build phase for packages
+Build packages in dependency order
 
 ### Synopsis
 
@@ -18,14 +18,14 @@ takumi build [packages...] [-- arguments...] [flags]
 ### Options
 
 ```
-      --affected   Only build packages affected by changes
-      --dry-run    Show execution plan without running anything
+      --affected   Run only changed packages and their dependents
+      --dry-run    Show the plan without running commands
   -h, --help       help for build
-      --no-cache   Skip cache and force execution
+      --no-cache   Run without reading or writing the cache
       --verbose    Stream complete command output
 ```
 
 ### SEE ALSO
 
-* [takumi](takumi.md)	 - Takumi (匠) — AI-aware, language-agnostic package builder
+* [takumi](takumi.md)	 - Run project commands in dependency order
 * [takumi build clean](takumi_build_clean.md)	 - Remove build artifacts

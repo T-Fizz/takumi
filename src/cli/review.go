@@ -33,22 +33,14 @@ func init() {
 
 var reviewCmd = &cobra.Command{
 	Use:   "review",
-	Short: "Run a thorough code review of all workspace changes",
-	Long: `Analyze all uncommitted or branched changes in the workspace using an AI
-sub-agent. The agent can read files, run commands, and explore the codebase
-to produce a thorough code review document.
+	Short: "Review workspace changes with Anthropic or OpenAI",
+	Long: `Send changes since the base ref to a model for review. The reviewer can
+read files and run commands. The default base is HEAD.
 
-Supports multiple LLM providers. Set one of:
-  ANTHROPIC_API_KEY  — uses Anthropic (Claude models)
-  OPENAI_API_KEY     — uses OpenAI (GPT models)
-
-Or specify explicitly with --provider and --model.`,
+Set ANTHROPIC_API_KEY or OPENAI_API_KEY. Use --provider and --model
+to choose which service and model to use.`,
 	RunE: runReview,
 }
-
-// ---------------------------------------------------------------------------
-// Review tools
-// ---------------------------------------------------------------------------
 
 func reviewTools(wsRoot string) []agent.Tool {
 	return []agent.Tool{
@@ -148,12 +140,10 @@ func reviewTools(wsRoot string) []agent.Tool {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Review command
-// ---------------------------------------------------------------------------
-
 func runReview(cmd *cobra.Command, args []string) error {
-	loadDotEnv()
+	if err := loadDotEnv(); err != nil {
+		return err
+	}
 
 	provider, err := agent.DetectProvider(reviewProvider, reviewModel)
 	if err != nil {
@@ -169,14 +159,23 @@ func runReview(cmd *cobra.Command, args []string) error {
 	// Gather initial context for the agent
 	fmt.Println(ui.StepInfo("Gathering changes..."))
 
-	diff := reviewDiff(ws.Root, reviewBase)
+	diff, err := reviewDiff(ws.Root, reviewBase)
+	if err != nil {
+		return err
+	}
 	if strings.TrimSpace(diff) == "" {
 		fmt.Println(ui.StepDone("No changes to review"))
 		return nil
 	}
 
-	diffStat := reviewDiffStat(ws.Root, reviewBase)
-	changedFiles, _ := workspace.ChangedFiles(ws.Root, reviewBase)
+	diffStat, err := reviewDiff(ws.Root, reviewBase, "--stat")
+	if err != nil {
+		return err
+	}
+	changedFiles, err := workspace.ChangedFiles(ws.Root, reviewBase)
+	if err != nil {
+		return fmt.Errorf("listing changed files: %w", err)
+	}
 	affected := workspace.MapFilesToPackages(ws, changedFiles)
 
 	var pkgNames []string
@@ -193,7 +192,7 @@ func runReview(cmd *cobra.Command, args []string) error {
 			pkgContext.WriteString(fmt.Sprintf(" (deps: %s)", strings.Join(pkg.Config.Dependencies, ", ")))
 		}
 		if pkg.Config.AI != nil && pkg.Config.AI.Description != "" {
-			pkgContext.WriteString(fmt.Sprintf(" — %s", pkg.Config.AI.Description))
+			fmt.Fprintf(&pkgContext, " (%s)", pkg.Config.AI.Description)
 		}
 		pkgContext.WriteString("\n")
 	}
@@ -225,7 +224,7 @@ Your workflow:
 1. Read the diff to understand what changed
 2. Use read_file to examine the full context of changed files
 3. Use run_command to check for test coverage, grep for related patterns, etc.
-4. Investigate anything suspicious — don't just review the diff in isolation
+4. Check callers and tests for each suspected issue
 
 Your review MUST cover ALL of these categories:
 1. Critical Issues (bugs, logic errors, data loss risks, security vulnerabilities)
@@ -270,7 +269,9 @@ When done, call review_complete with the full markdown review document.`
 	outPath := reviewOutput
 	if outPath == "" {
 		reviewDir := filepath.Join(ws.Root, ".takumi", "reviews")
-		os.MkdirAll(reviewDir, 0o755)
+		if err := os.MkdirAll(reviewDir, 0o755); err != nil {
+			return fmt.Errorf("creating review directory: %w", err)
+		}
 		ts := time.Now().Format("2006-01-02-150405")
 		outPath = filepath.Join(reviewDir, ts+".md")
 	}
@@ -320,10 +321,6 @@ When done, call review_complete with the full markdown review document.`
 	return nil
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 func toolCallSummary(name string, input map[string]any) string {
 	switch name {
 	case "read_file":
@@ -345,26 +342,32 @@ func toolCallSummary(name string, input map[string]any) string {
 	return ""
 }
 
-func reviewDiff(wsRoot, base string) string {
-	cmd := exec.Command("git", "-C", wsRoot, "diff", base)
-	out, err := cmd.Output()
-	if err != nil {
-		cmd = exec.Command("git", "-C", wsRoot, "diff")
-		out, _ = cmd.Output()
+func reviewDiff(wsRoot, base string, flags ...string) (string, error) {
+	diff := func(ref string) (string, error) {
+		args := append([]string{"-C", wsRoot, "diff"}, flags...)
+		if ref != "" {
+			args = append(args, ref)
+		}
+		out, err := exec.Command("git", args...).Output()
+		if err != nil {
+			return "", fmt.Errorf("git diff %s: %w", ref, err)
+		}
+		return string(out), nil
 	}
 
-	staged := exec.Command("git", "-C", wsRoot, "diff", "--cached")
-	stagedOut, _ := staged.Output()
-
-	return string(out) + string(stagedOut)
-}
-
-func reviewDiffStat(wsRoot, base string) string {
-	cmd := exec.Command("git", "-C", wsRoot, "diff", "--stat", base)
-	out, err := cmd.Output()
-	if err != nil {
-		cmd = exec.Command("git", "-C", wsRoot, "diff", "--stat")
-		out, _ = cmd.Output()
+	// Comparing against a commit already includes staged changes.
+	out, err := diff(base)
+	if err == nil || base != "HEAD" {
+		return out, err
 	}
-	return string(out)
+	// A new repository has no HEAD yet. Read the working tree and index separately.
+	unstaged, err := diff("")
+	if err != nil {
+		return "", err
+	}
+	staged, err := diff("--cached")
+	if err != nil {
+		return "", err
+	}
+	return unstaged + staged, nil
 }

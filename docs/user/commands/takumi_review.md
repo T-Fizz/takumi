@@ -1,18 +1,14 @@
 ## takumi review
 
-Run a thorough code review of all workspace changes
+Review workspace changes with Anthropic or OpenAI
 
 ### Synopsis
 
-Analyze all uncommitted or branched changes in the workspace using an AI
-sub-agent. The agent can read files, run commands, and explore the codebase
-to produce a thorough code review document.
+Send changes since the base ref to a model for review. The reviewer can
+read files and run commands. The default base is HEAD.
 
-Supports multiple LLM providers. Set one of:
-  ANTHROPIC_API_KEY  — uses Anthropic (Claude models)
-  OPENAI_API_KEY     — uses OpenAI (GPT models)
-
-Or specify explicitly with --provider and --model.
+Set ANTHROPIC_API_KEY or OPENAI_API_KEY. Use --provider and --model
+to choose which service and model to use.
 
 ```
 takumi review [flags]
@@ -31,4 +27,4 @@ takumi review [flags]
 
 ### SEE ALSO
 
-* [takumi](takumi.md)	 - Takumi (匠) — AI-aware, language-agnostic package builder
+* [takumi](takumi.md)	 - Run project commands in dependency order

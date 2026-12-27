@@ -19,10 +19,9 @@ func init() {
 
 var statusCmd = &cobra.Command{
 	Use:   "status",
-	Short: "Show workspace health dashboard",
-	Long: `Display a full workspace health overview including package count, environment
-status, version-set health, and recent build results.`,
-	RunE: runStatus,
+	Short: "Show packages and recent builds",
+	Long:  `List workspace packages, runtime environments, pipelines and recent builds.`,
+	RunE:  runStatus,
 }
 
 func runStatus(cmd *cobra.Command, args []string) error {

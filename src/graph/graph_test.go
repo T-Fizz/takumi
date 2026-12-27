@@ -186,7 +186,6 @@ func TestSort_PartialCycle(t *testing.T) {
 }
 
 func TestSort_ExternalDepsIgnored(t *testing.T) {
-	// b depends on "external" which is not in the graph — should be ignored
 	g := New()
 	g.AddNode("a", nil)
 	g.AddNode("b", []string{"a", "external-lib"})

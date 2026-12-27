@@ -8,10 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// DetectProvider
-// ---------------------------------------------------------------------------
-
 func TestDetectProvider_ExplicitAnthropic(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "test-key")
 	p, err := DetectProvider("anthropic", "")
@@ -73,10 +69,6 @@ func TestDetectProvider_UnknownProvider(t *testing.T) {
 	assert.Contains(t, err.Error(), "unknown provider")
 }
 
-// ---------------------------------------------------------------------------
-// newProvider
-// ---------------------------------------------------------------------------
-
 func TestNewProvider_Anthropic(t *testing.T) {
 	pc := &ProviderConfig{Name: "anthropic", APIKey: "k", Model: "m"}
 	cfg := &Config{MaxTokens: 1024}
@@ -100,10 +92,6 @@ func TestNewProvider_Unknown(t *testing.T) {
 	_, err := newProvider(pc, &Config{})
 	assert.Error(t, err)
 }
-
-// ---------------------------------------------------------------------------
-// completionInputKey
-// ---------------------------------------------------------------------------
 
 func TestCompletionInputKey_StringSlice(t *testing.T) {
 	cfg := &Config{
@@ -139,10 +127,6 @@ func TestCompletionInputKey_Default(t *testing.T) {
 	cfg := &Config{CompletionTool: "done", Tools: []Tool{{Name: "done"}}}
 	assert.Equal(t, "output", completionInputKey(cfg))
 }
-
-// ---------------------------------------------------------------------------
-// Provider message formatting
-// ---------------------------------------------------------------------------
 
 func TestAnthropicInitialMessages(t *testing.T) {
 	p := &anthropicProvider{agentCfg: &Config{}}
@@ -194,10 +178,6 @@ func TestOpenAIFormatToolResults(t *testing.T) {
 	assert.Equal(t, "tool", m1["role"])
 	assert.Equal(t, "tc1", m1["tool_call_id"])
 }
-
-// ---------------------------------------------------------------------------
-// Tool defs
-// ---------------------------------------------------------------------------
 
 func TestAnthropicToolDefs(t *testing.T) {
 	p := &anthropicProvider{agentCfg: &Config{

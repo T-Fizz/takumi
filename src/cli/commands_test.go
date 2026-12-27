@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestImplementedCommands verifies implemented commands run in a workspace.
 func TestImplementedCommands(t *testing.T) {
 	dir := t.TempDir()
 	setupWorkspace(t, dir)
@@ -48,21 +47,26 @@ func TestImplementedCommands(t *testing.T) {
 	}
 }
 
-// TestBuildCmd_Flags verifies the --affected flag is registered.
-func TestBuildCmd_Flags(t *testing.T) {
-	f := buildCmd.Flags().Lookup("affected")
-	require.NotNil(t, f)
-	assert.Equal(t, "false", f.DefValue)
+func TestPhaseFlags(t *testing.T) {
+	registerPhaseCmd("sample-phase")
+	custom, _, err := rootCmd.Find([]string{"sample-phase"})
+	require.NoError(t, err)
+	require.Equal(t, "sample-phase", custom.Name())
+	t.Cleanup(func() { rootCmd.RemoveCommand(custom) })
+	assert.Contains(t, custom.Long, "takumi-pkg.yaml")
+
+	for _, cmd := range []*cobra.Command{buildCmd, testCmd, runCmd, custom} {
+		t.Run(cmd.Name(), func(t *testing.T) {
+			for _, name := range []string{"affected", "no-cache", "dry-run", "verbose"} {
+				flag := cmd.Flags().Lookup(name)
+				require.NotNil(t, flag, "--%s", name)
+				assert.Equal(t, "bool", flag.Value.Type(), "--%s", name)
+				assert.Equal(t, "false", flag.DefValue, "--%s", name)
+			}
+		})
+	}
 }
 
-// TestTestCmd_Flags verifies the --affected flag is registered.
-func TestTestCmd_Flags(t *testing.T) {
-	f := testCmd.Flags().Lookup("affected")
-	require.NotNil(t, f)
-	assert.Equal(t, "false", f.DefValue)
-}
-
-// TestCheckoutCmd_Flags verifies --branch and --path are registered with empty defaults.
 func TestCheckoutCmd_Flags(t *testing.T) {
 	branch := checkoutCmd.Flags().Lookup("branch")
 	require.NotNil(t, branch)
@@ -73,15 +77,12 @@ func TestCheckoutCmd_Flags(t *testing.T) {
 	assert.Equal(t, "", path.DefValue)
 }
 
-// TestRemoveCmd_Flags verifies the --delete flag is registered.
 func TestRemoveCmd_Flags(t *testing.T) {
 	f := removeCmd.Flags().Lookup("delete")
 	require.NotNil(t, f)
 	assert.Equal(t, "false", f.DefValue)
 }
 
-// TestAffectedCmd_Flags verifies the --since flag is registered with no default
-// (empty default falls back to git's working-tree comparison).
 func TestAffectedCmd_Flags(t *testing.T) {
 	f := affectedCmd.Flags().Lookup("since")
 	require.NotNil(t, f)
@@ -89,12 +90,10 @@ func TestAffectedCmd_Flags(t *testing.T) {
 	assert.Equal(t, "string", f.Value.Type())
 }
 
-// TestVersionSetCmd_Alias verifies the "vs" alias is registered.
 func TestVersionSetCmd_Alias(t *testing.T) {
 	assert.Contains(t, versionSetCmd.Aliases, "vs")
 }
 
-// TestCommandTree_SubcommandsRegistered verifies the full command tree.
 func TestCommandTree_SubcommandsRegistered(t *testing.T) {
 	rootSubs := commandNames(rootCmd.Commands())
 	for _, name := range []string{"init", "build", "test", "run", "checkout", "remove",

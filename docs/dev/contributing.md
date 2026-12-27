@@ -23,77 +23,56 @@ make build
 sh tests/sibling-repos.sh
 ```
 
-For example, when adding an agent, update the registry in src/cli/agent.go and configuration validation. Add a passing init test and a malformed-file test. Run `gofmt -w` on changed Go files. Run `./build/takumi docs generate` from the repository root when CLI help, configuration or package APIs change. Review generated changes and rerun `./build/takumi docs check`. Edit the generator for reference pages and Markdown for guides. Follow the [full local CI loop](testing.md) before requesting review. Include a failing example and the passing result.
+Format modified Go files with `gofmt -w`. If you changed CLI help, configuration examples or package APIs, run `./build/takumi docs generate` and review the diff. Follow the [local checks](testing.md) before requesting review.
 
-Use a squash-ready title like `fix(init): preserve workspace instructions` or `docs: explain cache keys`. Describe breaking changes in a BREAKING CHANGE: footer. See [release policy](releasing.md). Maintainers reproduce the change, review compatibility and test results, and request revisions in the PR. Resolve review threads and rerun checks after changes. Preserve contributor credit when squashing.
+Open a PR against `dev`. Describe how to reproduce the problem and which tests cover the fix. Use a title such as `fix(init): preserve workspace instructions`. Document breaking changes in a `BREAKING CHANGE:` footer. See the [release policy](releasing.md).
 
-## Project Layout
-
-```
-cmd/takumi/main.go           Entry point
-src/cli/                     Cobra commands (one file per command group)
-src/config/                  YAML config parsing + validation
-src/workspace/               Workspace detection + package discovery
-src/graph/                   Dependency DAG + topological sort
-src/cache/                   Content-addressed build cache
-src/executor/                Phase execution + parallelism
-src/agent/                   Multi-provider LLM runner (Anthropic, OpenAI)
-src/mcp/                     MCP server (Model Context Protocol)
-src/ui/                      Terminal styling
-tests/integration/           Promptfoo integration tests
-docs/user/                   User-facing documentation
-docs/dev/                    Developer documentation
-```
+For a map of the source tree, see [architecture](architecture.md).
 
 ## Adding a CLI Command
 
-1. Create a new file in `src/cli/` (e.g., `mycommand.go`)
-2. Define the Cobra command and register it in an `init()` function
-3. Call `requireWorkspace()` if the command needs workspace context
-4. Add tests alongside (`mycommand_test.go`)
+For a project-specific command such as `takumi roadmap`, [define a phase in `takumi-pkg.yaml`](../user/cache.md#always-run-a-phase). Takumi discovers phase names at startup.
 
-## Adding an MCP Tool
-
-1. Define the tool in `src/mcp/tools.go` using the `gomcp.NewTool()` builder:
+For a built-in command, follow the pattern in `src/cli/mcp.go`.
 
 ```go
-var myTool = gomcp.NewTool("takumi_mytool",
-    gomcp.WithDescription("What this tool does."),
-    gomcp.WithString("param", gomcp.Required(), gomcp.Description("...")),
-    gomcp.WithBoolean("flag", gomcp.Description("...")),
-)
-```
-
-2. Write the handler function following the [handler pattern](architecture.md#cli):
-
-```go
-func handleMyTool(ctx context.Context, req gomcp.CallToolRequest) (*gomcp.CallToolResult, error) {
-    // Load workspace, parse params, do work, return result
+var mcpResourcesCmd = &cobra.Command{
+    Use:   "resources [name]",
+    Short: "List declared workspace resources or print one text file",
+    Args:  cobra.MaximumNArgs(1),
+    RunE:  runMCPResources,
 }
 ```
 
-3. Register it in `registerTools()` at the top of `tools.go`:
+Cobra is Takumi's CLI library. In Go, `cobra.Command{...}` creates a command and `&` returns a pointer to it. The parent command and the code that sets flags use the same object.
+
+1. Register the command in `init()` with `mcpCmd.AddCommand(mcpResourcesCmd)` or the appropriate parent.
+2. Put the work in the function named by `RunE`. Call `requireWorkspace()` if the command needs a workspace.
+3. Add tests alongside the command and regenerate the [command docs](documentation.md).
+
+## Adding an MCP Tool
+
+For a project-specific tool, [add an `mcp` block to its phase](../user/ai-skills.md#custom-tools-and-resources).
+
+For a built-in tool, define it with `gomcp.NewTool` in `src/mcp/tools.go`. Add the tool and its handler to the slice returned by `builtinTools()`. For example, the status tool uses this entry.
 
 ```go
-s.AddTool(myTool, handleMyTool)
+{Tool: statusTool, Handler: handleStatus},
 ```
 
-4. Add tests in `src/mcp/tools_test.go` — cover success, error, and edge cases
-5. Update `CODEBASE.md` and `docs/user/commands.md` with the new tool
+The server checks for naming conflicts and applies the selected agent profile before registration. Keep stdout free for JSON-RPC. Use `executor.RunOptions.Quiet` for summaries or `CaptureOutput` for bounded command output. Report command failures with `gomcp.NewToolResultError`.
 
-Key rules:
-- Use `gomcp.NewToolResultError()` for failures the agent should see, not Go `error`
-- Set `executor.RunOptions.Quiet = true` on any executor calls
-- Return file paths for large output, not inline content
-- Use the `gomcp` alias for `github.com/mark3labs/mcp-go/mcp` (avoids collision with `package mcp`)
+Test discovery, successful calls, failures and denied access in `src/mcp/`. Update `CODEBASE.md` and the [MCP guide](../user/ai-skills.md).
 
 ## Code Style
 
 - Follow standard Go conventions (`go fmt`, `go vet`)
 - Use standard testing and follow existing testify patterns where appropriate
-- Keep commands thin — business logic belongs in `src/` packages, not `src/cli/`
+- Keep flag parsing and output in `src/cli/`. Put shared logic in the package that owns it.
+- Check returned errors. Use `_` only for values you do not need, such as byte counts.
+- Wrap errors with the operation and `%w` so callers can inspect the cause. If a command succeeds but a cache or metrics write fails, warn on stderr and preserve the command result.
 - Prefer returning errors over `log.Fatal` in library code
 
 ## License
 
-[GNU Affero General Public License v3.0 (AGPLv3)](../../LICENSE) — contributions are accepted under the same license.
+Contributions use the project’s [GNU Affero General Public License v3.0 (AGPLv3)](../../LICENSE).

@@ -19,4 +19,4 @@ takumi graph [flags]
 
 ### SEE ALSO
 
-* [takumi](takumi.md)	 - Takumi (匠) — AI-aware, language-agnostic package builder
+* [takumi](takumi.md)	 - Run project commands in dependency order

@@ -18,4 +18,4 @@ takumi build clean [flags]
 
 ### SEE ALSO
 
-* [takumi build](takumi_build.md)	 - Run build phase for packages
+* [takumi build](takumi_build.md)	 - Build packages in dependency order

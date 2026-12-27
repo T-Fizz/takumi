@@ -56,7 +56,8 @@ func TestRunInit_NamedSubpackage(t *testing.T) {
 	// First create a workspace
 	require.NoError(t, os.Mkdir(filepath.Join(dir, ".takumi"), 0755))
 	wsCfg := config.DefaultWorkspaceConfig("test")
-	data, _ := wsCfg.Marshal()
+	data, marshalErr := wsCfg.Marshal()
+	require.NoError(t, marshalErr)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "takumi.yaml"), data, 0644))
 
 	// Init named subpackage
@@ -117,7 +118,6 @@ func TestRunInit_ErrorsOnExistingPackageConfig(t *testing.T) {
 	// Create workspace + package
 	require.NoError(t, runInit(initCmd, nil))
 
-	// Try again — should error
 	err := runInit(initCmd, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "already exists")
@@ -134,7 +134,8 @@ func TestRunInit_ErrorCreatingSubdir(t *testing.T) {
 	// Create workspace
 	require.NoError(t, os.Mkdir(filepath.Join(dir, ".takumi"), 0755))
 	wsCfg := config.DefaultWorkspaceConfig("test")
-	data, _ := wsCfg.Marshal()
+	data, marshalErr := wsCfg.Marshal()
+	require.NoError(t, marshalErr)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "takumi.yaml"), data, 0644))
 
 	// Make cwd read-only so MkdirAll fails

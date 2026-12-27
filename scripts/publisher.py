@@ -25,6 +25,23 @@ def gh(*args, tap=False, data=None):
     return subprocess.check_output(["gh", *args], env=env, input=data)
 
 
+def homebrew_formula(tag, files):
+    """Use the current tap recipe even when reconciling an older release."""
+    version(tag)
+    recipe = Path(__file__).with_name("takumi.rb.in").read_text()
+    recipe = recipe.replace("@VERSION@", tag[1:])
+    for platform in ("darwin_amd64", "darwin_arm64", "linux_amd64", "linux_arm64"):
+        name = f"takumi_{tag[1:]}_{platform}.tar.gz"
+        digest = files.get(name, "")
+        require(re.fullmatch(r"[0-9a-f]{64}", digest), "missing or invalid checksum: " + name)
+        url = f"https://github.com/T-Fizz/takumi/releases/download/{tag}/{name}"
+        recipe = recipe.replace(f"@{platform}_URL@", url)
+        recipe = recipe.replace(f"@{platform}_SHA256@", digest)
+        require(re.search(rf'url "{re.escape(url)}"\s+sha256 "{digest}"', recipe), "tap digest mismatch")
+    require("@" not in recipe, "unresolved tap template field")
+    return recipe.encode()
+
+
 class GitHub:
     def __init__(self):
         require(os.environ.get("GITHUB_REF")=="refs/heads/main" and os.environ.get("GITHUB_ACTIONS")=="true",
@@ -137,12 +154,8 @@ class GitHub:
         route=f"repos/{repo}/contents/Formula/takumi.rb"
         current=json.loads(gh("api",route,tap=True))
         old=base64.b64decode(current["content"])
-        formula=(Path(os.environ["RUNNER_TEMP"])/tag/"homebrew/Formula/takumi.rb").read_bytes()
+        formula=homebrew_formula(tag,self.files[tag])
         require(b'bin.install "takumi"' in formula and b'install_symlink' not in formula,"inspect tap installer")
-        for platform in ("linux","darwin"):
-            for arch in ("amd64","arm64"):
-                name=f"takumi_{tag[1:]}_{platform}_{arch}.tar.gz"
-                require(("/download/"+tag+"/"+name).encode() in formula and self.files[tag][name].encode() in formula,"tap digest mismatch")
         if old==formula:
             return
         prior,=re.findall(rb'^  version "([0-9.]+)"',old,re.M)

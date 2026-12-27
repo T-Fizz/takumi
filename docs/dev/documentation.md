@@ -1,17 +1,35 @@
-# Preview the guides locally
+# Edit and preview the documentation
 
-Run from repository root with Python 3.12.
+Edit guides in `docs/user/` or `docs/dev/`. The wiki also includes the README and the [three-package demo](../../examples/quickstart/README.md). Add new guides to `GUIDES` in [scripts/site.py](../../scripts/site.py).
+
+## Generated references
+
+Change command help in `src/cli/`. Edit the configuration examples in [docs.go](../../src/cli/docs.go) and package comments in the corresponding Go package. Rebuild before generating the reference pages.
+
+```sh
+make build
+./build/takumi docs generate
+./build/takumi docs check
+git diff -- docs
+```
+
+## Local preview
+
+Run from the repository root with Python 3.12.
 
 ```sh
 python3 -B scripts/site.py --check --wiki private-preview/wiki --pages private-preview/site
 python3 -B -m unittest discover -s scripts -p test_site.py
-python3 -B scripts/wiki_diff.py private-preview/wiki-backup.git private-preview/wiki
 ```
 
-Open private-preview/site/index.html. The static page uses the README and links to the repository for full guides. Links target main after merge. To check narrow viewports and focus order, install Chrome, run `npm install --prefix build/layout-test playwright-core@1.57.0 --ignore-scripts` and then `node scripts/layout.cjs`.
+Open `private-preview/wiki/Home.md` to review navigation and `private-preview/site/index.html` to inspect the landing page. Repository links point to `main`.
 
-GitHub Pages is disabled. The output directory can be served from a repository subpath. Review social metadata and choose a canonical URL before activation.
+For a layout check with Chrome installed, run `npm install --prefix build/layout-test playwright-core@1.57.0 --ignore-scripts` and `node scripts/layout.cjs`.
 
-Each Markdown source has a unique path-based Wiki title. For example, Docs-User-Packages is the workspace map and Docs-Dev-Packages describes Go packages. Older callers can use Packages, Ai-Skills or AI-Agent-Setup. Commands live under Docs-User-Commands-*.
+## Review a wiki update
 
-For a first migration, review the diff against a fresh Wiki mirror and classify every old page. Unowned Home, sidebar and aliases block automatic sync. Preserve manual content and adopt the approved pages and their matching .takumi-wiki.json together in one reviewed Wiki change. Only then configure the reviewed-wiki environment, WIKI_ENABLED and main-only dispatch. Future sync checks prior file hashes, rejects collisions and removes only stale managed pages. Restore a single page by reverting the corresponding Wiki commit and reverting the source change. Run the preview again before any approved sync.
+To compare with a local mirror of the GitHub wiki, run `python3 -B scripts/wiki_diff.py private-preview/wiki-backup.git private-preview/wiki`. Review `private-preview/wiki.diff` and check for pages maintained by hand.
+
+The generator uses source paths to distinguish pages such as `Docs-User-Packages` and `Docs-Dev-Packages`. Older links such as `Packages` and `AI-Agent-Setup` still resolve.
+
+The [wiki workflow](../../.github/workflows/wiki.yml) checks `.takumi-wiki.json` before updating managed pages. It stops if a page was edited by hand or a new title conflicts with an existing page. Review the original pages and manifest together before enabling sync in the `reviewed-wiki` environment. To undo an update, revert the wiki commit and the source change.

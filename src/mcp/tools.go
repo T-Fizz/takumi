@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,18 +19,16 @@ import (
 	"github.com/tfitz/takumi/src/workspace"
 )
 
-func registerTools(s *server.MCPServer) {
-	s.AddTool(statusTool, handleStatus)
-	s.AddTool(buildTool, handleBuild)
-	s.AddTool(testTool, handleTest)
-	s.AddTool(affectedTool, handleAffected)
-	s.AddTool(validateTool, handleValidate)
-	s.AddTool(graphTool, handleGraph)
+func builtinTools() []server.ServerTool {
+	return []server.ServerTool{
+		{Tool: statusTool, Handler: handleStatus},
+		{Tool: buildTool, Handler: handleBuild},
+		{Tool: testTool, Handler: handleTest},
+		{Tool: affectedTool, Handler: handleAffected},
+		{Tool: validateTool, Handler: handleValidate},
+		{Tool: graphTool, Handler: handleGraph},
+	}
 }
-
-// ---------------------------------------------------------------------------
-// Tool definitions
-// ---------------------------------------------------------------------------
 
 var statusTool = gomcp.NewTool("takumi_status",
 	gomcp.WithDescription("Get workspace health dashboard: packages, sources, environments, recent builds, and AI agent configuration."),
@@ -62,14 +61,10 @@ var graphTool = gomcp.NewTool("takumi_graph",
 	gomcp.WithDescription("Show the package dependency graph with topological level ordering."),
 )
 
-// ---------------------------------------------------------------------------
-// Handlers
-// ---------------------------------------------------------------------------
-
 func handleStatus(ctx context.Context, request gomcp.CallToolRequest) (*gomcp.CallToolResult, error) {
 	ws, err := loadWorkspace()
 	if err != nil {
-		// Outside a workspace — return a discovery message instead of a raw error.
+		// Status also helps clients discover how to initialize a workspace.
 		// This helps agents that have Takumi registered globally discover and init.
 		return gomcp.NewToolResultText(
 			"Takumi is available but this directory is not a Takumi workspace.\n\n" +
@@ -101,7 +96,7 @@ func handleStatus(ctx context.Context, request gomcp.CallToolRequest) (*gomcp.Ca
 		}
 		detail := ""
 		if len(parts) > 0 {
-			detail = " — " + strings.Join(parts, ", ")
+			detail = ": " + strings.Join(parts, ", ")
 		}
 		fmt.Fprintf(&b, "  %s v%s%s\n", name, pkg.Config.Package.Version, detail)
 	}
@@ -113,7 +108,7 @@ func handleStatus(ctx context.Context, request gomcp.CallToolRequest) (*gomcp.Ca
 		sort.Strings(pipelineNames)
 		fmt.Fprintf(&b, "\nPipelines (%d):\n", len(pipelineNames))
 		for _, name := range pipelineNames {
-			fmt.Fprintf(&b, "  %s — %d stages\n", name, len(ws.Config.Workspace.Pipelines[name].Stages))
+			fmt.Fprintf(&b, "  %s: %d stages\n", name, len(ws.Config.Workspace.Pipelines[name].Stages))
 		}
 	}
 
@@ -126,9 +121,9 @@ func handleStatus(ctx context.Context, request gomcp.CallToolRequest) (*gomcp.Ca
 			}
 			full := filepath.Join(ws.Root, srcPath)
 			if _, serr := os.Stat(full); serr == nil {
-				fmt.Fprintf(&b, "  ✓ %s — %s\n", name, srcPath)
+				fmt.Fprintf(&b, "  ✓ %s: %s\n", name, srcPath)
 			} else {
-				fmt.Fprintf(&b, "  ✗ %s — missing\n", name)
+				fmt.Fprintf(&b, "  ✗ %s: missing\n", name)
 			}
 		}
 	}
@@ -224,19 +219,6 @@ func handlePhase(_ context.Context, request gomcp.CallToolRequest, phase string)
 		return gomcp.NewToolResultError(execErr.Error()), nil
 	}
 
-	// Record metrics for non-cached results
-	if len(results) > 0 {
-		var executed []executor.Result
-		for _, r := range results {
-			if !r.CacheHit {
-				executed = append(executed, r)
-			}
-		}
-		if len(executed) > 0 {
-			executor.RecordMetrics(ws.Root, executed)
-		}
-	}
-
 	var b strings.Builder
 	var passed, failed, cached int
 	var failedLogs []string
@@ -272,9 +254,9 @@ func handlePhase(_ context.Context, request gomcp.CallToolRequest, phase string)
 	fmt.Fprintln(&b, "Results:")
 	for _, r := range results {
 		if r.CacheHit {
-			fmt.Fprintf(&b, "  ✓ %s — cached\n", r.Package)
+			fmt.Fprintf(&b, "  ✓ %s: cached\n", r.Package)
 		} else if r.Error != nil || r.ExitCode != 0 {
-			fmt.Fprintf(&b, "  ✗ %s — exit code %d (log: %s)\n", r.Package, r.ExitCode, r.LogFile)
+			fmt.Fprintf(&b, "  ✗ %s: exit code %d (log: %s)\n", r.Package, r.ExitCode, r.LogFile)
 			if r.OutputExcerpt != "" {
 				fmt.Fprintf(&b, "    Recent output: %s\n", compactOutput(r.OutputExcerpt, 600))
 			}
@@ -282,7 +264,7 @@ func handlePhase(_ context.Context, request gomcp.CallToolRequest, phase string)
 				fmt.Fprintf(&b, "    Diagnostic: %s\n", r.Diagnostic)
 			}
 		} else {
-			fmt.Fprintf(&b, "  ✓ %s — %s", r.Package, r.Duration.Round(time.Millisecond))
+			fmt.Fprintf(&b, "  ✓ %s: %s", r.Package, r.Duration.Round(time.Millisecond))
 			if r.LogFile != "" {
 				fmt.Fprintf(&b, " (log: %s)", r.LogFile)
 			}
@@ -299,6 +281,7 @@ func handlePhase(_ context.Context, request gomcp.CallToolRequest, phase string)
 	}
 
 	if execErr != nil {
+		fmt.Fprintln(&b, execErr)
 		return gomcp.NewToolResultError(b.String()), nil
 	}
 	return gomcp.NewToolResultText(b.String()), nil
@@ -374,61 +357,48 @@ func handleValidate(_ context.Context, _ gomcp.CallToolRequest) (*gomcp.CallTool
 	var b strings.Builder
 	var errCount, warnCount int
 
-	for _, f := range config.ValidateWorkspace(ws.Config) {
-		if f.Severity == config.SeverityError {
-			errCount++
-			fmt.Fprintf(&b, "✗ %s — %s\n", f.Field, f.Message)
-		} else {
-			warnCount++
-			fmt.Fprintf(&b, "! %s — %s\n", f.Field, f.Message)
+	writeFindings := func(prefix string, findings []config.Finding) {
+		for _, f := range findings {
+			marker := "!"
+			if f.Severity == config.SeverityError {
+				marker = "✗"
+				errCount++
+			} else {
+				warnCount++
+			}
+			fmt.Fprintf(&b, "%s %s%s: %s\n", marker, prefix, f.Field, f.Message)
 		}
+	}
+
+	writeFindings("", config.ValidateWorkspace(ws.Config))
+	if err := ValidateConfig(ws); err != nil {
+		errCount++
+		fmt.Fprintf(&b, "✗ MCP: %v\n", err)
 	}
 
 	for _, pe := range ws.ParseErrors {
 		errCount++
-		fmt.Fprintf(&b, "✗ %s — parse error: %s\n", pe.Path, pe.Err)
+		fmt.Fprintf(&b, "✗ %s: parse error: %s\n", pe.Path, pe.Err)
 	}
 
-	for _, name := range sortedPackageNames(ws) {
-		pkg := ws.Packages[name]
-		for _, f := range config.ValidatePackage(pkg.Config) {
-			if f.Severity == config.SeverityError {
-				errCount++
-				fmt.Fprintf(&b, "✗ %s: %s — %s\n", name, f.Field, f.Message)
-			} else {
-				warnCount++
-				fmt.Fprintf(&b, "! %s: %s — %s\n", name, f.Field, f.Message)
-			}
-		}
-	}
-
-	if ws.Config.Workspace.VersionSet.File != "" {
-		vsPath := filepath.Join(ws.Root, ws.Config.Workspace.VersionSet.File)
-		if _, serr := os.Stat(vsPath); serr == nil {
-			vsCfg, loadErr := config.LoadVersionSetConfig(vsPath)
-			if loadErr != nil {
-				errCount++
-				fmt.Fprintf(&b, "✗ version-set — failed to load: %s\n", loadErr)
-			} else {
-				for _, f := range config.ValidateVersionSet(vsCfg) {
-					if f.Severity == config.SeverityError {
-						errCount++
-						fmt.Fprintf(&b, "✗ version-set: %s — %s\n", f.Field, f.Message)
-					} else {
-						warnCount++
-						fmt.Fprintf(&b, "! version-set: %s — %s\n", f.Field, f.Message)
-					}
-				}
-			}
+	if file := ws.Config.Workspace.VersionSet.File; file != "" {
+		vs, err := config.LoadVersionSetConfig(filepath.Join(ws.Root, file))
+		switch {
+		case err == nil:
+			writeFindings("version-set: ", config.ValidateVersionSet(vs))
+		case !errors.Is(err, os.ErrNotExist):
+			errCount++
+			fmt.Fprintf(&b, "✗ version-set: failed to load: %s\n", err)
 		}
 	}
 
 	for _, name := range sortedPackageNames(ws) {
 		pkg := ws.Packages[name]
+		writeFindings(name+": ", config.ValidatePackage(pkg.Config))
 		for _, dep := range pkg.Config.Dependencies {
 			if _, exists := ws.Packages[dep]; !exists {
 				errCount++
-				fmt.Fprintf(&b, "✗ %s — depends on %q which is not in the workspace\n", name, dep)
+				fmt.Fprintf(&b, "✗ %s: depends on %q which is not in the workspace\n", name, dep)
 			}
 		}
 	}
@@ -489,10 +459,6 @@ func handleGraph(_ context.Context, _ gomcp.CallToolRequest) (*gomcp.CallToolRes
 
 	return gomcp.NewToolResultText(b.String()), nil
 }
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 func loadWorkspace() (*workspace.Info, error) {
 	cwd, err := os.Getwd()

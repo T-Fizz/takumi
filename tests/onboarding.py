@@ -89,12 +89,128 @@ esac
         run(*add)
         subprocess.run([client,"mcp","remove","takumi"],env=env,cwd=home,check=True)
         print("Installed Codex CLI registration verified in temporary home")
-    requests = [("initialize",dict(protocolVersion="2024-11-05",capabilities={},clientInfo=dict(name="smoke",version="1"))),
-                ("notifications/initialized",{}),("tools/list",{}),("tools/call",dict(name="takumi_status",arguments={}))]
-    payload = "".join(json.dumps(dict(jsonrpc="2.0",method=m,params=p,**({} if i==1 else {"id":i})))+"\n" for i,(m,p) in enumerate(requests))
-    reply=subprocess.run([binary,"mcp","serve"],input=payload,env=env,cwd=home,text=True,capture_output=True,timeout=15,check=True)
-    results={r["id"]:r["result"] for r in map(json.loads, reply.stdout.splitlines())}
-    assert results[0]["protocolVersion"]
-    assert "takumi_status" in [t["name"] for t in results[2]["tools"]]
-    assert not results[3].get("isError") and home.name in str(results[3]["content"]),results[3]
+    def mcp_session(calls, *flags, expected_warning=None):
+        initialize = {
+            "protocolVersion": "2024-11-05",
+            "capabilities": {},
+            "clientInfo": {"name": "smoke", "version": "1"},
+        }
+        requests = [
+            {"id": "init", "method": "initialize", "params": initialize},
+            {"method": "notifications/initialized", "params": {}},
+        ]
+        for request_id, method, params in calls:
+            requests.append({"id": request_id, "method": method, "params": params})
+
+        lines = [json.dumps({"jsonrpc": "2.0", **request}) for request in requests]
+        reply = subprocess.run(
+            [binary, "mcp", "serve", *flags],
+            input="\n".join(lines) + "\n",
+            cwd=home, env=env, text=True, capture_output=True, timeout=15, check=True,
+        )
+        if expected_warning:
+            assert expected_warning in reply.stderr, reply.stderr
+        responses = [json.loads(line) for line in reply.stdout.splitlines()]
+        messages = {message["id"]: message for message in responses}
+        assert messages["init"]["result"]["protocolVersion"]
+        return messages
+
+    messages = mcp_session([
+        ("tools", "tools/list", {}),
+        ("status", "tools/call", {"name": "takumi_status", "arguments": {}}),
+    ])
+    tools = messages["tools"]["result"]["tools"]
+    assert "takumi_status" in [tool["name"] for tool in tools]
+    status = messages["status"]["result"]
+    assert not status.get("isError") and home.name in str(status["content"]), status
     print("Instruction setup, mock registration and MCP stdio passed")
+
+    (home / "ROADMAP.md").write_text("Current priorities\n")
+    (home / "takumi.yaml").write_text("""workspace:
+  name: app
+  mcp:
+    resources:
+      roadmap: {path: ROADMAP.md, description: Current priorities}
+    agents:
+      reader:
+        tools: [takumi_roadmap]
+        resources: [roadmap]
+  pipelines:
+    preview:
+      stages:
+        show: {phase: roadmap, cache: true}
+""")
+    (home / "takumi-pkg.yaml").write_text("""package: {name: app, version: 1.0.0}
+phases:
+  build:
+    cache: true
+    commands: ['echo built >> .takumi/builds']
+  roadmap:
+    commands: ['echo ROADMAP.md']
+    cache: false
+    mcp: {name: roadmap, description: Print the path, read_only: true}
+  deploy:
+    commands: ['touch deployed']
+""")
+    run("validate")
+    # Count executions outside the hashed tree so the command cannot invalidate itself.
+    builds = home / ".takumi/builds"
+    run("build")
+    run("build")
+    assert builds.read_text() == "built\n"
+    assert "cache disabled" in run("build", "--dry-run", "--no-cache")
+    assert builds.read_text() == "built\n"
+    run("build", "--no-cache")
+    assert builds.read_text() == "built\nbuilt\n"
+    run("build")
+    assert builds.read_text() == "built\nbuilt\n"
+
+    for _ in range(2):
+        assert "ROADMAP.md" in run("roadmap").splitlines()
+    assert "ROADMAP.md" in run("run", "roadmap")
+    assert "ROADMAP.md" in run("pipeline", "preview")
+    assert "cache disabled" in run("roadmap", "--dry-run")
+    assert not (home / ".takumi/cache/app.roadmap.json").exists()
+    assert run("mcp", "resources") == "roadmap\tCurrent priorities\n"
+    run("mcp", "resources", "missing", ok=False)
+    assert run("mcp", "resources", "roadmap") == "Current priorities\n"
+    run("mcp", "serve", ok=False)
+    run("mcp", "serve", "--agent", "unknown", ok=False)
+    uri = "takumi://workspace/roadmap"
+    messages = mcp_session([
+        ("tools", "tools/list", {}),
+        ("path", "tools/call", {"name": "takumi_roadmap", "arguments": {}}),
+        ("resources", "resources/list", {}),
+        ("document", "resources/read", {"uri": uri}),
+        ("deploy", "tools/call", {"name": "takumi_deploy", "arguments": {}}),
+    ], "--agent", "reader")
+    tools = messages["tools"]["result"]["tools"]
+    assert [tool["name"] for tool in tools] == ["takumi_roadmap"]
+    assert messages["path"]["result"]["content"][0]["text"] == "ROADMAP.md\n"
+    assert messages["resources"]["result"]["resources"][0]["uri"] == uri
+    assert messages["document"]["result"]["contents"][0]["text"] == "Current priorities\n"
+    assert "error" in messages["deploy"]
+    assert not (home / "deployed").exists()
+    print("Uncached phases, MCP tools, resources and profile restrictions passed")
+
+    # Block writes with directories so these checks also work as root.
+    cache_entry = home / ".takumi/cache/app.build.json"
+    cache_entry.unlink()
+    cache_entry.mkdir()
+    result = subprocess.run(
+        [binary, "build"], cwd=home, env=env, text=True, capture_output=True, timeout=15, check=True,
+    )
+    assert "Could not read cache entry" in result.stderr, result.stderr
+    assert "Could not cache successful phase" in result.stderr, result.stderr
+    assert builds.read_text() == "built\nbuilt\nbuilt\n"
+
+    metrics = home / ".takumi/metrics.json"
+    metrics.unlink()
+    metrics.mkdir()
+    messages = mcp_session(
+        [("path", "tools/call", {"name": "takumi_roadmap", "arguments": {}})],
+        "--agent", "reader", expected_warning="Could not record phase metrics",
+    )
+    assert messages["path"]["result"]["content"][0]["text"] == "ROADMAP.md\n"
+    assert metrics.is_dir()
+    print("Cache and metrics warnings preserved command output and MCP stdio")

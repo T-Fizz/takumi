@@ -1,5 +1,4 @@
 #!/bin/bash
-# agent-setup.sh — Benchmark: Verify all supported agents get correct config
 #
 # Tests that `takumi init --agent <name>` creates the right config file for
 # every supported agent, with the correct include line pointing to TAKUMI.md.
@@ -42,7 +41,7 @@ INCLUDE_LINE="Read .takumi/TAKUMI.md for Takumi build tool instructions."
 echo "=== SCENARIO: Agent Setup (all supported agents) ==="
 echo "Working directory: $WORKDIR"
 
-# ─── Step 1: Claude ──────────────────────────────────────────────────────────
+# Step 1: Claude
 step 1 "Init with --agent claude → creates CLAUDE.md"
 cd "$WORKDIR"
 PROJ="$WORKDIR/proj-claude"
@@ -55,7 +54,7 @@ else
     fail "CLAUDE.md missing or wrong content"
 fi
 
-# ─── Step 2: Cursor ──────────────────────────────────────────────────────────
+# Step 2: Cursor
 step 2 "Init with --agent cursor → creates .cursor/rules"
 PROJ="$WORKDIR/proj-cursor"
 "$TAKUMI_BIN" init --root proj-cursor --agent cursor >/dev/null 2>&1
@@ -67,7 +66,7 @@ else
     fail ".cursor/rules missing or wrong content"
 fi
 
-# ─── Step 3: GitHub Copilot ──────────────────────────────────────────────────
+# Step 3: GitHub Copilot
 step 3 "Init with --agent copilot → creates .github/copilot-instructions.md"
 PROJ="$WORKDIR/proj-copilot"
 "$TAKUMI_BIN" init --root proj-copilot --agent copilot >/dev/null 2>&1
@@ -79,7 +78,7 @@ else
     fail ".github/copilot-instructions.md missing or wrong content"
 fi
 
-# ─── Step 4: Windsurf ────────────────────────────────────────────────────────
+# Step 4: Windsurf
 step 4 "Init with --agent windsurf → creates .windsurfrules"
 PROJ="$WORKDIR/proj-windsurf"
 "$TAKUMI_BIN" init --root proj-windsurf --agent windsurf >/dev/null 2>&1
@@ -91,7 +90,7 @@ else
     fail ".windsurfrules missing or wrong content"
 fi
 
-# ─── Step 5: Cline ───────────────────────────────────────────────────────────
+# Step 5: Cline
 step 5 "Init with --agent cline → creates .clinerules"
 PROJ="$WORKDIR/proj-cline"
 "$TAKUMI_BIN" init --root proj-cline --agent cline >/dev/null 2>&1
@@ -103,7 +102,7 @@ else
     fail ".clinerules missing or wrong content"
 fi
 
-# ─── Step 6: Kiro ────────────────────────────────────────────────────────────
+# Step 6: Kiro
 step 6 "Init with --agent kiro → creates AGENTS.md"
 PROJ="$WORKDIR/proj-kiro"
 "$TAKUMI_BIN" init --root proj-kiro --agent kiro >/dev/null 2>&1
@@ -115,7 +114,7 @@ else
     fail "AGENTS.md missing or wrong content"
 fi
 
-# ─── Step 7: None ────────────────────────────────────────────────────────────
+# Step 7: None
 step 7 "Init with --agent none → no agent config file created"
 PROJ="$WORKDIR/proj-none"
 "$TAKUMI_BIN" init --root proj-none --agent none >/dev/null 2>&1
@@ -134,7 +133,7 @@ else
     fail "agent file found or TAKUMI.md missing"
 fi
 
-# ─── Step 8: TAKUMI.md structure is the same regardless of agent choice ──────
+# Step 8: TAKUMI.md structure is the same regardless of agent choice
 step 8 "TAKUMI.md has same structure regardless of agent (only workspace name differs)"
 # Strip the workspace name line (line 1 contains workspace name) and compare structure
 REF=$(tail -n +2 "$WORKDIR/proj-claude/.takumi/TAKUMI.md")
@@ -153,7 +152,6 @@ else
     fail "TAKUMI.md structure differs across agents"
 fi
 
-# ─── Step 9: Idempotency — re-running doesn't duplicate include ──────────────
 step 9 "Idempotency: setupAgentConfig doesn't duplicate include line"
 PROJ="$WORKDIR/proj-claude"
 cd "$PROJ"
@@ -168,7 +166,7 @@ else
     fail "include line duplicated"
 fi
 
-# ─── Step 10: Agent config file with existing content gets appended ──────────
+# Step 10: Agent config file with existing content gets appended
 step 10 "Existing agent config file gets include line appended (not overwritten)"
 PROJ="$WORKDIR/proj-existing"
 mkdir -p "$PROJ"
@@ -190,7 +188,7 @@ else
     fail "original content lost or include line missing"
 fi
 
-# ─── Summary ─────────────────────────────────────────────────────────────────
+# Summary
 echo ""
 echo "=== SUMMARY ==="
 echo "Passed: $PASS / $TOTAL"

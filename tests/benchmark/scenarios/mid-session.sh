@@ -1,5 +1,4 @@
 #!/bin/bash
-# mid-session.sh — Benchmark: Mid-session agent workflows
 #
 # Tests steady-state scenarios that happen AFTER initial setup:
 #   - Modify code → affected → scoped build/test
@@ -43,7 +42,7 @@ trap cleanup EXIT
 echo "=== SCENARIO: Mid-Session Workflows (steady-state agent operations) ==="
 echo "Working directory: $WORKDIR"
 
-# ─── Setup: Create a working multi-package workspace ─────────────────────────
+# Setup: Create a working multi-package workspace
 echo ""
 echo "--- SETUP: Creating multi-package workspace ---"
 cd "$WORKDIR"
@@ -186,7 +185,7 @@ else
     fail "scoped test didn't pass all affected"
 fi
 
-step 5 "Agent commits and rebuilds — caching kicks in"
+step 5 "Check cache hits after a commit"
 git add -A && git commit -m "update lib" -q 2>&1
 echo "$ takumi build"
 OUTPUT=$("$TAKUMI_BIN" build 2>&1)
@@ -226,7 +225,7 @@ EOF
 echo "  Broke api build phase (exit 1)"
 pass
 
-step 7 "Build fails — agent sees failure output"
+step 7 "Check the failed build output"
 echo "$ takumi build"
 OUTPUT=$("$TAKUMI_BIN" build 2>&1) || true
 echo "$OUTPUT"
@@ -325,7 +324,7 @@ else
     fail "validation failed after adding package"
 fi
 
-step 12 "Agent checks graph — new package appears"
+step 12 "Find the new package in the graph"
 echo "$ takumi graph"
 OUTPUT=$("$TAKUMI_BIN" graph 2>&1)
 echo "$OUTPUT"
@@ -388,7 +387,7 @@ else
     fail "status doesn't show all packages"
 fi
 
-# ─── Summary ─────────────────────────────────────────────────────────────────
+# Summary
 echo ""
 echo "=== SUMMARY ==="
 echo "Passed: $PASS / $TOTAL"

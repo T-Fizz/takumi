@@ -2,8 +2,10 @@ package cli
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,17 +20,14 @@ import (
 const buildDir = "build"
 
 func init() {
-	buildCmd.Flags().Bool("affected", false, "Only build packages affected by changes")
-	buildCmd.Flags().Bool("no-cache", false, "Skip cache and force execution")
-	buildCmd.Flags().Bool("dry-run", false, "Show execution plan without running anything")
-	buildCmd.Flags().Bool("verbose", false, "Stream complete command output")
+	addPhaseFlags(buildCmd)
 	buildCmd.AddCommand(buildCleanCmd)
 	rootCmd.AddCommand(buildCmd)
 }
 
 var buildCmd = &cobra.Command{
 	Use:   "build [packages...] [-- arguments...]",
-	Short: "Run build phase for packages",
+	Short: "Build packages in dependency order",
 	Long: `Build packages in dependency order. If no packages are specified, builds all
 packages in the workspace. Use --affected to build only changed packages
 and their downstream dependents.
@@ -59,26 +58,32 @@ func runBuildClean(cmd *cobra.Command, args []string) error {
 	}
 
 	cacheStore := cache.NewStore(ws.Root)
-	cacheStore.Clean()
+	if err := cacheStore.Clean(); err != nil {
+		return fmt.Errorf("cleaning build cache: %w", err)
+	}
 
 	fmt.Println(ui.StepDone("Cleaned " + ui.FilePath(buildDir+"/") + " and cache"))
 	return nil
 }
 
-// runPhaseCommand is shared logic for build/test/run commands.
-func runPhaseCommand(cmd *cobra.Command, args []string, phase string, passthrough ...[]string) error {
+func runPhaseCommand(cmd *cobra.Command, packages []string, phase string, arguments []string) error {
 	ws := requireWorkspace()
-	affectedFlag, _ := cmd.Flags().GetBool("affected")
-	noCacheFlag, _ := cmd.Flags().GetBool("no-cache")
-	dryRunFlag, _ := cmd.Flags().GetBool("dry-run")
-	verboseFlag, _ := cmd.Flags().GetBool("verbose")
-	var arguments []string
-	if len(passthrough) > 0 {
-		arguments = passthrough[0]
+	affectedFlag, err := cmd.Flags().GetBool("affected")
+	if err != nil {
+		return fmt.Errorf("reading --affected: %w", err)
 	}
-
-	var packages []string
-
+	noCacheFlag, err := cmd.Flags().GetBool("no-cache")
+	if err != nil {
+		return fmt.Errorf("reading --no-cache: %w", err)
+	}
+	dryRunFlag, err := cmd.Flags().GetBool("dry-run")
+	if err != nil {
+		return fmt.Errorf("reading --dry-run: %w", err)
+	}
+	verboseFlag, err := cmd.Flags().GetBool("verbose")
+	if err != nil {
+		return fmt.Errorf("reading --verbose: %w", err)
+	}
 	if affectedFlag {
 		changedFiles, err := workspace.ChangedFiles(ws.Root, "HEAD")
 		if err != nil {
@@ -93,20 +98,24 @@ func runPhaseCommand(cmd *cobra.Command, args []string, phase string, passthroug
 				allAffected[dep] = true
 			}
 		}
-		for pkg := range allAffected {
-			packages = append(packages, pkg)
-		}
+		packages = slices.Sorted(maps.Keys(allAffected))
 
 		if len(packages) == 0 {
 			fmt.Println(ui.Check("No affected packages to " + phase))
 			return nil
 		}
-	} else if len(args) > 0 {
-		packages = args
 	}
 
+	opts := executor.RunOptions{
+		Phase:     phase,
+		Packages:  packages,
+		Arguments: arguments,
+		Parallel:  ws.Config.Workspace.Settings.Parallel,
+		NoCache:   noCacheFlag,
+		Verbose:   verboseFlag,
+	}
 	if dryRunFlag {
-		return printDryRun(ws, packages, phase, noCacheFlag, arguments)
+		return printDryRun(ws, opts)
 	}
 
 	fmt.Println()
@@ -117,27 +126,7 @@ func runPhaseCommand(cmd *cobra.Command, args []string, phase string, passthroug
 	fmt.Println(ui.SectionHeader.Render("Running " + label))
 	fmt.Println()
 
-	results, err := executor.Run(ws, executor.RunOptions{
-		Phase:     phase,
-		Packages:  packages,
-		Arguments: arguments,
-		Parallel:  ws.Config.Workspace.Settings.Parallel,
-		NoCache:   noCacheFlag,
-		Verbose:   verboseFlag,
-	})
-
-	// Record metrics for non-cached results
-	if len(results) > 0 {
-		var executed []executor.Result
-		for _, r := range results {
-			if !r.CacheHit {
-				executed = append(executed, r)
-			}
-		}
-		if len(executed) > 0 {
-			executor.RecordMetrics(ws.Root, executed)
-		}
-	}
+	results, err := executor.Run(ws, opts)
 
 	// Print summary
 	fmt.Println()
@@ -194,48 +183,23 @@ func runPhaseCommand(cmd *cobra.Command, args []string, phase string, passthroug
 	return err
 }
 
-// printDryRun shows the execution plan without running anything.
-func printDryRun(ws *workspace.Info, packages []string, phase string, noCache bool, passthrough ...[]string) error {
-	var arguments []string
-	if len(passthrough) > 0 {
-		arguments = passthrough[0]
-	}
-	g := buildGraph(ws)
-	levels, err := g.Sort()
+func printDryRun(ws *workspace.Info, opts executor.RunOptions) error {
+	plan, err := executor.PlanPhase(ws, opts)
 	if err != nil {
 		return err
 	}
 
-	targetSet := make(map[string]bool)
-	if len(packages) > 0 {
-		for _, p := range packages {
-			targetSet[p] = true
-		}
-	}
-
-	// Compute cache state
-	store := cache.NewStore(ws.Root)
-	cacheKeys := make(map[string]string)
-
 	fmt.Println()
-	fmt.Println(ui.SectionHeader.Render("Dry Run: " + phase))
+	fmt.Println(ui.SectionHeader.Render("Dry Run: " + opts.Phase))
 	fmt.Println()
 
 	var totalPkgs, totalCmds, totalCached int
-	parallel := ws.Config.Workspace.Settings.Parallel
 	renderedLevels := 0
 
-	for _, level := range levels {
+	for _, level := range plan.Levels {
 		var levelPkgs []string
 		for _, name := range level.Packages {
-			if len(targetSet) > 0 && !targetSet[name] {
-				continue
-			}
-			pkg, exists := ws.Packages[name]
-			if !exists {
-				continue
-			}
-			if pkg.Config.Phases[phase] == nil {
+			if ws.Packages[name].Config.Phases[opts.Phase] == nil {
 				continue
 			}
 			levelPkgs = append(levelPkgs, name)
@@ -248,75 +212,41 @@ func printDryRun(ws *workspace.Info, packages []string, phase string, noCache bo
 		renderedLevels++
 
 		mode := "sequential"
-		if parallel && len(levelPkgs) > 1 {
+		if opts.Parallel && len(levelPkgs) > 1 {
 			mode = "parallel"
 		}
-		fmt.Printf("  %s\n", ui.Muted.Render(fmt.Sprintf("Level %d — %s", level.Index, mode)))
+		fmt.Printf("  %s\n", ui.Muted.Render(fmt.Sprintf("Level %d (%s)", level.Index, mode)))
 
 		for _, name := range levelPkgs {
 			pkg := ws.Packages[name]
 			totalPkgs++
 
-			// Compute cache key for this package
-			depKeys := make(map[string]string)
-			for _, dep := range pkg.Config.Dependencies {
-				if key, ok := cacheKeys[dep]; ok {
-					depKeys[dep] = key
-				}
-			}
-			configPath := filepath.Join(pkg.Dir, workspace.PackageFile)
-			key, _, _ := cache.ComputeKey(pkg.Dir, configPath, phase, depKeys, ws.Config.Workspace.Ignore, arguments)
-			if key != "" {
-				cacheKeys[name] = key
-			}
-
-			// Check cache status
-			isCached := false
-			if !noCache && key != "" {
-				if entry := store.Lookup(name, phase); entry != nil && entry.Key == key {
-					isCached = true
-				}
-			}
-
-			if isCached {
+			status := plan.Lookup(name)
+			if status.Hit {
 				totalCached++
 				fmt.Printf("    %s  %s\n", ui.Bold.Render(name), ui.Check("cached"))
-			} else {
-				phaseConfig := pkg.Config.Phases[phase]
-				cmdCount := len(phaseConfig.Pre) + len(phaseConfig.Commands) + len(phaseConfig.Post)
-				totalCmds += cmdCount
+				fmt.Println()
+				continue
+			}
 
-				reason := ""
-				if !noCache && key != "" {
-					if store.Lookup(name, phase) == nil {
-						reason = "no cache entry"
-					} else {
-						reason = "content changed"
-					}
-				}
+			phaseConfig := pkg.Config.Phases[opts.Phase]
+			cmdCount := len(phaseConfig.Pre) + len(phaseConfig.Commands) + len(phaseConfig.Post)
+			totalCmds += cmdCount
 
-				label := fmt.Sprintf("will run (%s)", ui.FormatCount(cmdCount, "command", "commands"))
-				if reason != "" {
-					label += " — " + reason
-				}
-				fmt.Printf("    %s  %s\n", ui.Bold.Render(name), ui.Muted.Render(label))
+			label := fmt.Sprintf("will run (%s), %s", ui.FormatCount(cmdCount, "command", "commands"), status.Reason)
+			fmt.Printf("    %s  %s\n", ui.Bold.Render(name), ui.Muted.Render(label))
 
-				printCmdGroup("pre", phaseConfig.Pre)
-				printCmdGroupWithArguments("cmd", phaseConfig.Commands, arguments)
-				printCmdGroup("post", phaseConfig.Post)
+			printCmdGroup("pre", phaseConfig.Pre)
+			printCmdGroupWithArguments("cmd", phaseConfig.Commands, opts.Arguments)
+			printCmdGroup("post", phaseConfig.Post)
 
-				if pkg.Config.Runtime != nil && len(pkg.Config.Runtime.Env) > 0 {
-					var envKeys []string
-					for k := range pkg.Config.Runtime.Env {
-						envKeys = append(envKeys, k)
-					}
-					sort.Strings(envKeys)
-					for _, k := range envKeys {
-						fmt.Printf("      %s  %s=%s\n",
-							ui.Muted.Render("env:"), k, ui.Muted.Render(pkg.Config.Runtime.Env[k]))
-					}
+			if pkg.Config.Runtime != nil && len(pkg.Config.Runtime.Env) > 0 {
+				for _, k := range slices.Sorted(maps.Keys(pkg.Config.Runtime.Env)) {
+					fmt.Printf("      %s  %s=%s\n",
+						ui.Muted.Render("env:"), k, ui.Muted.Render(pkg.Config.Runtime.Env[k]))
 				}
 			}
+
 			fmt.Println()
 		}
 	}

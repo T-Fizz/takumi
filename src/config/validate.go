@@ -11,8 +11,8 @@ import (
 type Severity int
 
 const (
-	SeverityError   Severity = iota // Must fix — config is invalid
-	SeverityWarning                 // Should fix — may cause unexpected behavior
+	SeverityError Severity = iota
+	SeverityWarning
 )
 
 // Finding is a single validation issue.
@@ -28,7 +28,7 @@ func (f Finding) String() string {
 		prefix = "warning"
 	}
 	if f.Field != "" {
-		return fmt.Sprintf("%s: %s — %s", prefix, f.Field, f.Message)
+		return fmt.Sprintf("%s: %s: %s", prefix, f.Field, f.Message)
 	}
 	return fmt.Sprintf("%s: %s", prefix, f.Message)
 }
@@ -79,7 +79,7 @@ func ValidateWorkspace(cfg *WorkspaceConfig) []Finding {
 			findings = append(findings, Finding{
 				Severity: SeverityWarning,
 				Field:    fmt.Sprintf("workspace.sources.%s.path", name),
-				Message:  "not set — will use source name as path",
+				Message:  "not set. Using the source name as the path",
 			})
 		}
 	}
@@ -173,7 +173,7 @@ func ValidatePackage(cfg *PackageConfig) []Finding {
 			findings = append(findings, Finding{
 				Severity: SeverityError,
 				Field:    fmt.Sprintf("phases.%s", phaseName),
-				Message:  "is null — define commands or remove the phase",
+				Message:  "is null. Define commands or remove the phase",
 			})
 			continue
 		}
@@ -190,7 +190,7 @@ func ValidatePackage(cfg *PackageConfig) []Finding {
 		findings = append(findings, Finding{
 			Severity: SeverityWarning,
 			Field:    "runtime.setup",
-			Message:  "runtime defined but no setup commands — environment will be empty",
+			Message:  "runtime defined but no setup commands provided",
 		})
 	}
 
