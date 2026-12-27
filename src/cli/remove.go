@@ -29,7 +29,10 @@ func runRemove(cmd *cobra.Command, args []string) error {
 	ws := requireWorkspace()
 
 	pkgName := args[0]
-	deleteDisk, _ := cmd.Flags().GetBool("delete")
+	deleteDisk, err := cmd.Flags().GetBool("delete")
+	if err != nil {
+		return fmt.Errorf("reading --delete: %w", err)
+	}
 
 	// Check if the package is a tracked source
 	source, tracked := ws.Config.Workspace.Sources[pkgName]

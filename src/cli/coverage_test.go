@@ -2476,7 +2476,8 @@ func TestSetupAgentConfig_ExistingWithInclude(t *testing.T) {
 	require.NoError(t, err)
 
 	// Should not duplicate the line
-	data, _ := os.ReadFile(filepath.Join(dir, agent.FilePath))
+	data, err := os.ReadFile(filepath.Join(dir, agent.FilePath))
+	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(string(data), includeLine))
 }
 func TestSetupAgentConfig_SubdirAgent(t *testing.T) {
@@ -2731,9 +2732,11 @@ func TestRunValidate_WithVersionSet(t *testing.T) {
 	setupVersionSet(t, dir)
 
 	// Point workspace config to version-set file
-	ws, _ := workspace.Load(dir)
+	ws, err := workspace.Load(dir)
+	require.NoError(t, err)
+	require.NotNil(t, ws)
 	ws.Config.Workspace.VersionSet.File = workspace.VersionsFile
-	config.SaveWorkspaceConfig(filepath.Join(dir, "takumi.yaml"), ws.Config)
+	require.NoError(t, config.SaveWorkspaceConfig(filepath.Join(dir, "takumi.yaml"), ws.Config))
 
 	chdirClean(t, dir)
 
@@ -2810,9 +2813,11 @@ func TestRunStatus_FullDashboard(t *testing.T) {
 	setupWorkspaceWithRuntime(t, dir)
 
 	// Set up agent
-	ws, _ := workspace.Load(dir)
+	ws, err := workspace.Load(dir)
+	require.NoError(t, err)
+	require.NotNil(t, ws)
 	ws.Config.Workspace.AI.Agent = "claude"
-	config.SaveWorkspaceConfig(filepath.Join(dir, "takumi.yaml"), ws.Config)
+	require.NoError(t, config.SaveWorkspaceConfig(filepath.Join(dir, "takumi.yaml"), ws.Config))
 
 	// Write metrics
 	writeMetrics(t, dir, []executor.MetricsEntry{

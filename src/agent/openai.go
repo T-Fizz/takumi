@@ -67,7 +67,12 @@ func (p *openaiProvider) chat(_ context.Context, messages []any) (*chatResponse,
 	var calls []toolCall
 	for _, tc := range choice.Message.ToolCalls {
 		var input map[string]any
-		json.Unmarshal([]byte(tc.Function.Arguments), &input)
+		if err := json.Unmarshal([]byte(tc.Function.Arguments), &input); err != nil {
+			return nil, fmt.Errorf("parsing arguments for tool %q: %w", tc.Function.Name, err)
+		}
+		if input == nil {
+			return nil, fmt.Errorf("expected an arguments object for tool %q", tc.Function.Name)
+		}
 		calls = append(calls, toolCall{
 			id:    tc.ID,
 			name:  tc.Function.Name,

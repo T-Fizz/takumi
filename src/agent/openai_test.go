@@ -126,3 +126,16 @@ func TestOpenAIChat_AssistantMessageRoundtrip(t *testing.T) {
 	assert.Equal(t, "thinking...", msg["content"])
 	assert.NotNil(t, msg["tool_calls"], "tool_calls must be carried in assistant message for history")
 }
+
+func TestOpenAIChatRejectsInvalidToolArguments(t *testing.T) {
+	for _, arguments := range []string{"{", "null", "[]"} {
+		t.Run(arguments, func(t *testing.T) {
+			withMockHTTP(t, []byte(`{"choices":[{"message":{"tool_calls":[{
+				"function":{"name":"read_file","arguments":"`+arguments+`"}
+			}]}}]}`))
+			response, err := newOpenAIForTest().chat(context.Background(), nil)
+			require.ErrorContains(t, err, "read_file")
+			require.Nil(t, response)
+		})
+	}
+}

@@ -85,6 +85,8 @@ Test discovery, successful calls, failures and denied access in `src/mcp/`. Upda
 - Follow standard Go conventions (`go fmt`, `go vet`)
 - Use standard testing and follow existing testify patterns where appropriate
 - Keep commands thin — business logic belongs in `src/` packages, not `src/cli/`
+- Check returned errors. Use `_` only for values you do not need, such as byte counts.
+- Wrap errors with the operation and `%w` so callers can inspect the cause. If a command succeeds but a cache or metrics write fails, warn on stderr and preserve the command result.
 - Prefer returning errors over `log.Fatal` in library code
 
 ## License

@@ -24,7 +24,10 @@ git ref. Includes downstream dependents.`,
 
 func runAffected(cmd *cobra.Command, args []string) error {
 	ws := requireWorkspace()
-	since, _ := cmd.Flags().GetString("since")
+	since, err := cmd.Flags().GetString("since")
+	if err != nil {
+		return fmt.Errorf("reading --since: %w", err)
+	}
 
 	if since == "" {
 		since = "HEAD"

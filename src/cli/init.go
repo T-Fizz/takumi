@@ -33,7 +33,10 @@ inside it, and optionally scaffold a package with [name].`,
 }
 
 func runInit(cmd *cobra.Command, args []string) error {
-	rootFlag, _ := cmd.Flags().GetString("root")
+	rootFlag, err := cmd.Flags().GetString("root")
+	if err != nil {
+		return fmt.Errorf("reading --root: %w", err)
+	}
 
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -106,7 +109,10 @@ func runInit(cmd *cobra.Command, args []string) error {
 
 // resolveAgent determines the AI agent from the --agent flag or interactive menu.
 func resolveAgent(cmd *cobra.Command) (*AgentType, error) {
-	agentFlag, _ := cmd.Flags().GetString("agent")
+	agentFlag, err := cmd.Flags().GetString("agent")
+	if err != nil {
+		return nil, fmt.Errorf("reading --agent: %w", err)
+	}
 
 	if agentFlag != "" {
 		agent := AgentByName(agentFlag)
@@ -143,7 +149,7 @@ func initPackageInDir(targetDir, pkgName, wsRoot string, isSubdir bool) error {
 		return fmt.Errorf("writing %s: %w", workspace.PackageFile, err)
 	}
 
-	rel, _ := filepath.Rel(wsRoot, targetDir)
+	rel := displayPath(wsRoot, targetDir)
 	if rel == "." {
 		fmt.Println(ui.StepDone("Initialized package " + ui.Bold.Render(pkgName)))
 	} else {

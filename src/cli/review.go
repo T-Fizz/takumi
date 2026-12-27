@@ -153,7 +153,9 @@ func reviewTools(wsRoot string) []agent.Tool {
 // ---------------------------------------------------------------------------
 
 func runReview(cmd *cobra.Command, args []string) error {
-	loadDotEnv()
+	if err := loadDotEnv(); err != nil {
+		return err
+	}
 
 	provider, err := agent.DetectProvider(reviewProvider, reviewModel)
 	if err != nil {
@@ -169,14 +171,23 @@ func runReview(cmd *cobra.Command, args []string) error {
 	// Gather initial context for the agent
 	fmt.Println(ui.StepInfo("Gathering changes..."))
 
-	diff := reviewDiff(ws.Root, reviewBase)
+	diff, err := reviewDiff(ws.Root, reviewBase)
+	if err != nil {
+		return err
+	}
 	if strings.TrimSpace(diff) == "" {
 		fmt.Println(ui.StepDone("No changes to review"))
 		return nil
 	}
 
-	diffStat := reviewDiffStat(ws.Root, reviewBase)
-	changedFiles, _ := workspace.ChangedFiles(ws.Root, reviewBase)
+	diffStat, err := reviewDiff(ws.Root, reviewBase, "--stat")
+	if err != nil {
+		return err
+	}
+	changedFiles, err := workspace.ChangedFiles(ws.Root, reviewBase)
+	if err != nil {
+		return fmt.Errorf("listing changed files: %w", err)
+	}
 	affected := workspace.MapFilesToPackages(ws, changedFiles)
 
 	var pkgNames []string
@@ -270,7 +281,9 @@ When done, call review_complete with the full markdown review document.`
 	outPath := reviewOutput
 	if outPath == "" {
 		reviewDir := filepath.Join(ws.Root, ".takumi", "reviews")
-		os.MkdirAll(reviewDir, 0o755)
+		if err := os.MkdirAll(reviewDir, 0o755); err != nil {
+			return fmt.Errorf("creating review directory: %w", err)
+		}
 		ts := time.Now().Format("2006-01-02-150405")
 		outPath = filepath.Join(reviewDir, ts+".md")
 	}
@@ -345,26 +358,32 @@ func toolCallSummary(name string, input map[string]any) string {
 	return ""
 }
 
-func reviewDiff(wsRoot, base string) string {
-	cmd := exec.Command("git", "-C", wsRoot, "diff", base)
-	out, err := cmd.Output()
-	if err != nil {
-		cmd = exec.Command("git", "-C", wsRoot, "diff")
-		out, _ = cmd.Output()
+func reviewDiff(wsRoot, base string, flags ...string) (string, error) {
+	diff := func(ref string) (string, error) {
+		args := append([]string{"-C", wsRoot, "diff"}, flags...)
+		if ref != "" {
+			args = append(args, ref)
+		}
+		out, err := exec.Command("git", args...).Output()
+		if err != nil {
+			return "", fmt.Errorf("git diff %s: %w", ref, err)
+		}
+		return string(out), nil
 	}
 
-	staged := exec.Command("git", "-C", wsRoot, "diff", "--cached")
-	stagedOut, _ := staged.Output()
-
-	return string(out) + string(stagedOut)
-}
-
-func reviewDiffStat(wsRoot, base string) string {
-	cmd := exec.Command("git", "-C", wsRoot, "diff", "--stat", base)
-	out, err := cmd.Output()
-	if err != nil {
-		cmd = exec.Command("git", "-C", wsRoot, "diff", "--stat")
-		out, _ = cmd.Output()
+	// Comparing against a commit already includes staged changes.
+	out, err := diff(base)
+	if err == nil || base != "HEAD" {
+		return out, err
 	}
-	return string(out)
+	// A new repository has no HEAD yet. Read the working tree and index separately.
+	unstaged, err := diff("")
+	if err != nil {
+		return "", err
+	}
+	staged, err := diff("--cached")
+	if err != nil {
+		return "", err
+	}
+	return unstaged + staged, nil
 }

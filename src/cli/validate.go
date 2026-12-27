@@ -44,10 +44,7 @@ func runValidate(cmd *cobra.Command, args []string) error {
 
 	// 2. Unparseable package configs
 	for _, pe := range ws.ParseErrors {
-		relPath, _ := filepath.Rel(ws.Root, pe.Path)
-		if relPath == "" {
-			relPath = pe.Path
-		}
+		relPath := displayPath(ws.Root, pe.Path)
 		fmt.Printf("  %s %s\n", ui.Cross(""), ui.FilePath(relPath))
 		fmt.Printf("    %s %s\n", ui.Bullet(""), pe.Err)
 		errors++
@@ -62,10 +59,7 @@ func runValidate(cmd *cobra.Command, args []string) error {
 
 	for _, name := range names {
 		pkg := ws.Packages[name]
-		relPath, _ := filepath.Rel(ws.Root, filepath.Join(pkg.Dir, workspace.PackageFile))
-		if relPath == "" {
-			relPath = name + "/" + workspace.PackageFile
-		}
+		relPath := displayPath(ws.Root, filepath.Join(pkg.Dir, workspace.PackageFile))
 		findings := config.ValidatePackage(pkg.Config)
 		errors, warnings = printFindings(relPath, findings, errors, warnings)
 	}

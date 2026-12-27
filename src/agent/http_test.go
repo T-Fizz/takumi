@@ -2,7 +2,6 @@ package agent
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -21,10 +20,14 @@ func TestRealHTTPPostJSON_ForwardsHeadersAndBody(t *testing.T) {
 		gotMethod = r.Method
 		gotContentType = r.Header.Get("Content-Type")
 		gotAuth = r.Header.Get("Authorization")
-		body, _ := io.ReadAll(r.Body)
-		require.NoError(t, json.Unmarshal(body, &gotBody))
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Errorf("decoding request: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"ok":true}`))
+		_, err := w.Write([]byte(`{"ok":true}`))
+		assert.NoError(t, err)
 	}))
 	defer srv.Close()
 
@@ -45,7 +48,8 @@ func TestRealHTTPPostJSON_ForwardsHeadersAndBody(t *testing.T) {
 func TestRealHTTPPostJSON_NonOKStatus_ReturnsErrorWithBody(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
-		w.Write([]byte(`{"error":"bad key"}`))
+		_, err := w.Write([]byte(`{"error":"bad key"}`))
+		assert.NoError(t, err)
 	}))
 	defer srv.Close()
 

@@ -67,7 +67,10 @@ If takumi.yaml defines agent profiles, select one with --agent <profile>.`,
 }
 
 func runMCPServe(cmd *cobra.Command, args []string) error {
-	agent, _ := cmd.Flags().GetString("agent")
+	agent, err := cmd.Flags().GetString("agent")
+	if err != nil {
+		return fmt.Errorf("reading --agent: %w", err)
+	}
 	s, err := takumimcp.NewWorkspaceServer(agent)
 	if err != nil {
 		return err
@@ -83,8 +86,14 @@ var mcpInstallCmd = &cobra.Command{
 }
 
 func runMCPInstall(cmd *cobra.Command, args []string) error {
-	agent, _ := cmd.Flags().GetString("agent")
-	dry, _ := cmd.Flags().GetBool("dry-run")
+	agent, err := cmd.Flags().GetString("agent")
+	if err != nil {
+		return fmt.Errorf("reading --agent: %w", err)
+	}
+	dry, err := cmd.Flags().GetBool("dry-run")
+	if err != nil {
+		return fmt.Errorf("reading --dry-run: %w", err)
+	}
 	binPath, err := os.Executable()
 	if err != nil {
 		return err

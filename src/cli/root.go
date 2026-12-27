@@ -4,6 +4,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 	"github.com/tfitz/takumi/src/cache"
@@ -39,6 +40,16 @@ func Execute() {
 	if err := rootCmd.Execute(); err != nil {
 		osExit(1)
 	}
+}
+
+// displayPath keeps the absolute path when a relative path cannot be formed,
+// for example when the paths are on different Windows drives.
+func displayPath(root, path string) string {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return path
+	}
+	return rel
 }
 
 // loadWorkspace detects and loads the workspace from cwd. Returns an error

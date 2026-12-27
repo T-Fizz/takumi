@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -103,9 +104,10 @@ func setupAgentConfig(wsRoot string, agent *AgentType) error {
 		if err != nil {
 			return fmt.Errorf("opening %s: %w", agent.FilePath, err)
 		}
-		defer f.Close()
-		_, err = fmt.Fprintf(f, "\n%s\n", includeLine)
-		return err
+		_, writeErr := fmt.Fprintf(f, "\n%s\n", includeLine)
+		return errors.Join(writeErr, f.Close())
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("reading %s: %w", agent.FilePath, err)
 	}
 
 	// Create new file with include line

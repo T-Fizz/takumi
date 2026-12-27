@@ -297,7 +297,11 @@ func runDocsCheck(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("creating temp dir: %w", err)
 	}
-	defer os.RemoveAll(tmpDir)
+	defer func() {
+		if err := os.RemoveAll(tmpDir); err != nil {
+			ui.Log.Warn("Could not remove temporary docs", "error", err)
+		}
+	}()
 
 	// We'll compare specific generated files
 	type docFile struct {
@@ -378,7 +382,10 @@ func runDocsCheck(cmd *cobra.Command, args []string) error {
 			endMarker := "```\n"
 			if blockEnd := strings.Index(content[blockStart:], endMarker); blockEnd >= 0 {
 				currentLayout := content[blockStart : blockStart+blockEnd]
-				expectedLayout := generateDirectoryLayout(ws.Root)
+				expectedLayout, err := generateDirectoryLayout(ws.Root)
+				if err != nil {
+					return err
+				}
 				if currentLayout != expectedLayout {
 					fmt.Println(ui.Cross("docs/dev/architecture.md — directory layout out of date"))
 					drifted++
@@ -462,7 +469,10 @@ func generateDevPackages(wsRoot string) (string, error) {
 		}
 
 		// List files in the package
-		pkgFiles, _ := listGoFiles(filepath.Join(srcDir, pkg))
+		pkgFiles, err := listGoFiles(filepath.Join(srcDir, pkg))
+		if err != nil {
+			return "", fmt.Errorf("listing files in %s: %w", pkg, err)
+		}
 		if len(pkgFiles) > 0 {
 			buf.WriteString("**Files:** ")
 			buf.WriteString(strings.Join(pkgFiles, ", "))
@@ -535,7 +545,10 @@ func patchArchitectureLayout(archPath, wsRoot string) (bool, error) {
 	blockEnd += blockStart
 
 	// Generate new layout
-	newLayout := generateDirectoryLayout(wsRoot)
+	newLayout, err := generateDirectoryLayout(wsRoot)
+	if err != nil {
+		return false, err
+	}
 
 	// Check if anything changed
 	oldLayout := content[blockStart:blockEnd]
@@ -551,7 +564,7 @@ func patchArchitectureLayout(archPath, wsRoot string) (bool, error) {
 	return true, nil
 }
 
-func generateDirectoryLayout(wsRoot string) string {
+func generateDirectoryLayout(wsRoot string) (string, error) {
 	var buf strings.Builder
 
 	buf.WriteString("cmd/\n")
@@ -563,7 +576,7 @@ func generateDirectoryLayout(wsRoot string) string {
 	srcDir := filepath.Join(wsRoot, "src")
 	entries, err := os.ReadDir(srcDir)
 	if err != nil {
-		return buf.String()
+		return "", fmt.Errorf("reading source directory: %w", err)
 	}
 
 	// Descriptions for known packages
@@ -590,7 +603,10 @@ func generateDirectoryLayout(wsRoot string) string {
 		}
 
 		// Check for subdirs
-		subEntries, _ := os.ReadDir(filepath.Join(srcDir, name))
+		subEntries, err := os.ReadDir(filepath.Join(srcDir, name))
+		if err != nil {
+			return "", fmt.Errorf("reading package directory: %w", err)
+		}
 		var subdirs []string
 		for _, sub := range subEntries {
 			if sub.IsDir() {
@@ -606,7 +622,7 @@ func generateDirectoryLayout(wsRoot string) string {
 		}
 	}
 
-	return buf.String()
+	return buf.String(), nil
 }
 
 const hookScript = `#!/bin/sh
@@ -623,7 +639,9 @@ func runDocsHookInstall(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("not a git repository — cannot install hook")
 	}
 
-	os.MkdirAll(hookDir, 0755)
+	if err := os.MkdirAll(hookDir, 0755); err != nil {
+		return fmt.Errorf("creating hook directory: %w", err)
+	}
 	hookPath := filepath.Join(hookDir, "pre-commit")
 
 	if err := os.WriteFile(hookPath, []byte(hookScript), 0755); err != nil {
