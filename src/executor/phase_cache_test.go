@@ -6,29 +6,28 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"github.com/tfitz/takumi/src/config"
 )
 
 func TestPhaseCachePolicy(t *testing.T) {
-	for _, parallel := range []bool{false, true} {
-		t.Run(map[bool]string{true: "parallel", false: "sequential"}[parallel], func(t *testing.T) {
-			packages := map[string]*config.PackageConfig{}
-			for _, name := range []string{"docs", "app", "other"} {
-				packages[name] = config.DefaultPackageConfig(name)
+	for _, mode := range []string{"sequential", "parallel"} {
+		t.Run(mode, func(t *testing.T) {
+			ws := cacheWorkspace(t)
+			core := ws.Packages["core"]
+			core.Config.Phases["build"].Cache = new(false)
+			savePackage(t, core)
+
+			opts := RunOptions{
+				Phase:    "build",
+				Parallel: mode == "parallel",
+				Packages: []string{"core", "lib", "app", "other"},
 			}
-			packages["app"].Dependencies = []string{"docs"}
-			packages["docs"].Phases["build"].Cache = new(false)
-			packages["other"].Phases["build"].Cache = new(true)
-			ws := setupTestWorkspace(t, packages)
-			opts := RunOptions{Phase: "build", Parallel: parallel, Quiet: true}
-			for i := range 2 {
-				results, err := Run(ws, opts)
-				require.NoError(t, err)
-				require.Len(t, results, 3)
-				for _, r := range results {
-					require.Equal(t, i == 1 && r.Package == "other", r.CacheHit, r.Package)
-				}
-			}
+			checkCache(t, ws.Root, opts)
+			checkCache(t, ws.Root, opts, "other")
+
+			// The disabled phase also prevents reuse when only app is selected.
+			opts.Packages = []string{"app", "other"}
+			checkCache(t, ws.Root, opts, "other")
+			checkCache(t, ws.Root, opts, "other")
 			entries, err := os.ReadDir(filepath.Join(ws.Root, ".takumi", "cache"))
 			require.NoError(t, err)
 			require.Len(t, entries, 1)
@@ -37,25 +36,71 @@ func TestPhaseCachePolicy(t *testing.T) {
 	}
 }
 
-func TestNoCacheNeverWarmsCache(t *testing.T) {
-	cfg := config.DefaultPackageConfig("app")
-	cfg.Phases["test"].Cache = new(true)
-	ws := setupTestWorkspace(t, map[string]*config.PackageConfig{"app": cfg})
-	opts := RunOptions{Phase: "test", NoCache: true, Quiet: true}
-	_, err := Run(ws, opts)
+func TestNoCacheIsOneRunOnly(t *testing.T) {
+	ws := cacheWorkspace(t)
+	app := ws.Packages["app"]
+	app.Config.Phases["build"].Cache = new(true)
+	savePackage(t, app)
+	normal := RunOptions{Phase: "build", Packages: []string{"app"}}
+	fresh := normal
+	fresh.NoCache = true
+	entry := filepath.Join(ws.Root, ".takumi/cache/app.build.json")
+
+	checkCache(t, ws.Root, fresh)
+	require.NoFileExists(t, entry)
+	checkCache(t, ws.Root, normal)
+	checkCache(t, ws.Root, normal, "app")
+	before, err := os.ReadFile(entry)
 	require.NoError(t, err)
-	require.NoDirExists(t, filepath.Join(ws.Root, ".takumi", "cache"))
-	opts.NoCache = false
-	for _, hit := range []bool{false, true} {
-		result, err := Run(ws, opts)
-		require.NoError(t, err)
-		require.Equal(t, hit, result[0].CacheHit)
+
+	checkCache(t, ws.Root, fresh)
+	after, err := os.ReadFile(entry)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	checkCache(t, ws.Root, normal, "app")
+
+	// A forced run after a change must not prime the next ordinary build.
+	require.NoError(t, os.WriteFile(filepath.Join(app.Dir, "main.go"), []byte("v2"), 0644))
+	checkCache(t, ws.Root, fresh)
+	checkCache(t, ws.Root, normal)
+	checkCache(t, ws.Root, normal, "app")
+}
+
+func TestBypassSkipsHashingAndLookup(t *testing.T) {
+	for _, reason := range []string{"flag", "manifest"} {
+		t.Run(reason, func(t *testing.T) {
+			ws := cacheWorkspace(t)
+			opts := RunOptions{Phase: "build", NoCache: reason == "flag"}
+			if reason == "manifest" {
+				ws.Packages["app"].Config.Phases["build"].Cache = new(false)
+			}
+			plan, err := PlanPhase(ws, opts)
+			require.NoError(t, err)
+			plan.keys["lib"] = func() (string, int) {
+				t.Fatal("disabled phase tried to hash a dependency")
+				return "", 0
+			}
+			plan.store = nil // any lookup would panic
+			status := plan.Lookup("app")
+			require.False(t, status.Hit)
+			require.Empty(t, status.Key)
+			require.Zero(t, status.FileCount)
+		})
 	}
-	cfg.Phases["test"].Cache = new(false)
-	key, n := PhaseCacheKey(ws, "app", opts, nil)
-	require.Empty(t, key)
-	require.Zero(t, n)
-	results, err := Run(ws, opts)
-	require.NoError(t, err)
-	require.False(t, results[0].CacheHit)
+}
+
+func TestFailedPhaseIsNeverCached(t *testing.T) {
+	ws := cacheWorkspace(t)
+	app := ws.Packages["app"]
+	app.Config.Phases["build"].Commands = []string{"exit 7"}
+	savePackage(t, app)
+	opts := RunOptions{Phase: "build", Packages: []string{"app"}, Quiet: true}
+	for range 2 {
+		results, err := Run(ws, opts)
+		require.Error(t, err)
+		require.Len(t, results, 1)
+		require.False(t, results[0].CacheHit)
+		require.Equal(t, 7, results[0].ExitCode)
+	}
+	require.NoFileExists(t, filepath.Join(ws.Root, ".takumi/cache/app.build.json"))
 }

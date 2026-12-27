@@ -50,37 +50,40 @@ func TestComputeKey_CommandArgumentsAffectKey(t *testing.T) {
 	assert.NotEqual(t, first, second)
 }
 
-func TestComputeKey_ChangesOnFileEdit(t *testing.T) {
-	pkgDir, cfgPath := setupPkg(t)
-	k1, _, _ := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
-	os.WriteFile(filepath.Join(pkgDir, "main.go"), []byte("package main\n// changed\n"), 0644)
-	k2, _, _ := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
-	assert.NotEqual(t, k1, k2)
-}
-
-func TestComputeKey_ChangesOnFileAdd(t *testing.T) {
-	pkgDir, cfgPath := setupPkg(t)
-	k1, n1, _ := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
-	os.WriteFile(filepath.Join(pkgDir, "new.go"), []byte("package main\n"), 0644)
-	k2, n2, _ := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
-	assert.NotEqual(t, k1, k2)
-	assert.Equal(t, n1+1, n2)
-}
-
-func TestComputeKey_ChangesOnFileDelete(t *testing.T) {
-	pkgDir, cfgPath := setupPkg(t)
-	k1, _, _ := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
-	os.Remove(filepath.Join(pkgDir, "util.go"))
-	k2, _, _ := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
-	assert.NotEqual(t, k1, k2)
+func TestComputeKeyFileChanges(t *testing.T) {
+	tests := []struct {
+		name   string
+		change func(path string) error
+		count  int
+	}{
+		{"same length edit", func(path string) error { return os.WriteFile(path, []byte("package test\n"), 0644) }, 3},
+		{"add", func(path string) error { return os.WriteFile(path+".new", []byte("source"), 0644) }, 4},
+		{"remove", os.Remove, 2},
+		{"rename", func(path string) error { return os.Rename(path, path+".new") }, 3},
+		{"chmod", func(path string) error { return os.Chmod(path, 0755) }, 3},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			pkg, cfg := setupPkg(t)
+			before, _, err := ComputeKey(pkg, cfg, "build", nil, nil)
+			require.NoError(t, err)
+			require.NoError(t, test.change(filepath.Join(pkg, "main.go")))
+			after, count, err := ComputeKey(pkg, cfg, "build", nil, nil)
+			require.NoError(t, err)
+			require.NotEqual(t, before, after)
+			require.Equal(t, test.count, count)
+		})
+	}
 }
 
 func TestComputeKey_ChangesOnConfigEdit(t *testing.T) {
-	pkgDir, cfgPath := setupPkg(t)
-	k1, _, _ := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
-	os.WriteFile(cfgPath, []byte("package:\n  name: my-pkg\n  version: 0.2.0\n"), 0644)
-	k2, _, _ := ComputeKey(pkgDir, cfgPath, "build", nil, nil)
-	assert.NotEqual(t, k1, k2)
+	pkg, cfg := setupPkg(t)
+	before, _, err := ComputeKey(pkg, cfg, "build", nil, nil)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(cfg, []byte("package: {name: my-pkg, version: 0.2.0}"), 0644))
+	after, _, err := ComputeKey(pkg, cfg, "build", nil, nil)
+	require.NoError(t, err)
+	require.NotEqual(t, before, after)
 }
 
 func TestComputeKey_ChangesOnPhase(t *testing.T) {
@@ -230,53 +233,34 @@ func TestStore_Write_MkdirFails(t *testing.T) {
 	assert.Error(t, err, "Write should fail when MkdirAll cannot create cache dir")
 }
 
-func TestComputeKey_NonexistentPkgDir(t *testing.T) {
-	// When pkgDir doesn't exist, hashDirectory returns 0 files (no error).
-	// ComputeKey should still succeed with a valid key and 0 file count.
-	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "takumi-pkg.yaml")
-	os.WriteFile(cfgPath, []byte("package:\n  name: x\n  version: 0.1.0\n"), 0644)
+func TestComputeKeyRejectsIncompleteInputs(t *testing.T) {
+	dir, cfg := setupPkg(t)
+	key, _, err := ComputeKey(filepath.Join(dir, "missing"), cfg, "build", nil, nil)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.Empty(t, key)
 
-	key, count, err := ComputeKey(filepath.Join(dir, "nonexistent"), cfgPath, "build", nil, nil)
-	require.NoError(t, err)
-	assert.NotEmpty(t, key, "should produce a key even with empty source dir")
-	assert.Equal(t, 0, count, "nonexistent dir should yield 0 files")
-}
-
-func TestHashDirectory_SkipsUnhashableFiles(t *testing.T) {
-	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "readable.go"), []byte("package main"), 0644)
-
-	// Create a file that can't be read (hashFile will fail on it)
-	unreadable := filepath.Join(dir, "secret.go")
-	os.WriteFile(unreadable, []byte("package main"), 0000)
-	t.Cleanup(func() { os.Chmod(unreadable, 0644) })
-
-	var buf strings.Builder
-	n, err := hashDirectory(&buf, dir, nil)
-	require.NoError(t, err)
-	assert.Equal(t, 1, n, "only the readable file should be hashed")
-	assert.Contains(t, buf.String(), "file:readable.go:")
-	assert.NotContains(t, buf.String(), "secret.go")
-}
-
-func TestHashDirectory_WalkCallbackError(t *testing.T) {
-	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "good.go"), []byte("package main"), 0644)
-
-	// Create inaccessible subdirectory — Walk calls callback with err != nil
-	badDir := filepath.Join(dir, "noperm")
-	os.Mkdir(badDir, 0000)
-	t.Cleanup(func() { os.Chmod(badDir, 0755) })
-
-	var buf strings.Builder
-	n, err := hashDirectory(&buf, dir, nil)
-	require.NoError(t, err)
-	assert.Equal(t, 1, n, "should hash only the accessible file")
+	for _, name := range []string{"file", "directory"} {
+		t.Run(name, func(t *testing.T) {
+			pkg, cfg := setupPkg(t)
+			path := filepath.Join(pkg, name)
+			if name == "file" {
+				require.NoError(t, os.WriteFile(path, []byte("secret"), 0000))
+			} else {
+				require.NoError(t, os.Mkdir(path, 0000))
+			}
+			t.Cleanup(func() { os.Chmod(path, 0755) })
+			if f, err := os.Open(path); err == nil {
+				f.Close()
+				t.Skip("current user can read mode 0000")
+			}
+			key, _, err := ComputeKey(pkg, cfg, "build", nil, nil)
+			require.ErrorIs(t, err, os.ErrPermission)
+			require.Empty(t, key)
+		})
+	}
 }
 
 func TestHashFile_DirectoryFails(t *testing.T) {
-	// os.Open succeeds on directories, but io.Copy fails (can't read a dir FD)
 	dir := t.TempDir()
 	_, err := hashFile(dir)
 	assert.Error(t, err, "hashFile on a directory should fail during io.Copy")
@@ -299,4 +283,42 @@ func TestHashDirectory_SkipsTakumiDir(t *testing.T) {
 
 	assert.Equal(t, n1, n2, ".takumi dir should be skipped")
 	assert.Equal(t, buf1.String(), buf2.String())
+}
+
+func TestWorkspaceKey(t *testing.T) {
+	root := t.TempDir()
+	require.Empty(t, WorkspaceKey(root, ""), "missing workspace manifest")
+	write := func(name, contents string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(contents), 0644))
+	}
+	write("takumi.yaml", "workspace: {name: demo}")
+	unpinned := WorkspaceKey(root, "")
+	require.NotEmpty(t, unpinned)
+	require.Empty(t, WorkspaceKey(root, "pins.yaml"), "missing configured pins")
+
+	write("takumi-versions.yaml", "version-set: {packages: {core: 1.0.0}}")
+	pinned := WorkspaceKey(root, "")
+	require.NotEmpty(t, pinned)
+	require.NotEqual(t, unpinned, pinned)
+	require.Equal(t, pinned, WorkspaceKey(root, "takumi-versions.yaml"))
+
+	write("pins.yaml", "version-set: {packages: {core: 2.0.0}}")
+	custom := WorkspaceKey(root, "pins.yaml")
+	require.NotEmpty(t, custom)
+	require.NotEqual(t, pinned, custom)
+	require.Equal(t, pinned, WorkspaceKey(root, ""), "unselected pins do not affect the shared key")
+}
+
+func TestComputeKeyPreservesArgumentBoundaries(t *testing.T) {
+	pkg, cfg := setupPkg(t)
+	key := func(args ...string) string {
+		t.Helper()
+		digest, _, err := ComputeKey(pkg, cfg, "test", nil, nil, args)
+		require.NoError(t, err)
+		return digest
+	}
+	require.NotEqual(t, key("a b"), key("a", "b"))
+	require.NotEqual(t, key("a", "b"), key("b", "a"))
+	require.NotEqual(t, key(), key(""))
 }

@@ -91,11 +91,7 @@ func TestComputeKey_FollowsSymlinkedFile(t *testing.T) {
 	assert.NotEqual(t, keyWithLink, keyWithoutLink, "removing the symlink must change the cache key")
 }
 
-// TestComputeKey_DanglingSymlink_DoesNotAbort verifies a broken symlink
-// doesn't fail the whole hash — it's silently skipped (via the err-eating
-// branch in hashDirectory). This preserves cache usability when an editor
-// or VCS leaves stale links behind.
-func TestComputeKey_DanglingSymlink_DoesNotAbort(t *testing.T) {
+func TestComputeKeyRejectsDanglingSymlink(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink semantics differ on Windows")
 	}
@@ -103,8 +99,7 @@ func TestComputeKey_DanglingSymlink_DoesNotAbort(t *testing.T) {
 	pkgDir, configPath := setupPkg(t)
 	require.NoError(t, os.Symlink(filepath.Join(pkgDir, "does-not-exist.go"), filepath.Join(pkgDir, "broken.go")))
 
-	key, fileCount, err := ComputeKey(pkgDir, configPath, "build", nil, nil)
-	require.NoError(t, err)
-	assert.NotEmpty(t, key)
-	assert.GreaterOrEqual(t, fileCount, 2, "real files still hashed despite dangling link")
+	key, _, err := ComputeKey(pkgDir, configPath, "build", nil, nil)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.Empty(t, key)
 }

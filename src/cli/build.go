@@ -200,22 +200,15 @@ func printDryRun(ws *workspace.Info, packages []string, phase string, noCache bo
 	if len(passthrough) > 0 {
 		arguments = passthrough[0]
 	}
-	g := buildGraph(ws)
-	levels, err := g.Sort()
+	plan, err := executor.PlanPhase(ws, executor.RunOptions{
+		Phase:     phase,
+		Packages:  packages,
+		NoCache:   noCache,
+		Arguments: arguments,
+	})
 	if err != nil {
 		return err
 	}
-
-	targetSet := make(map[string]bool)
-	if len(packages) > 0 {
-		for _, p := range packages {
-			targetSet[p] = true
-		}
-	}
-
-	// Compute cache state
-	store := cache.NewStore(ws.Root)
-	cacheKeys := make(map[string]string)
 
 	fmt.Println()
 	fmt.Println(ui.SectionHeader.Render("Dry Run: " + phase))
@@ -225,17 +218,10 @@ func printDryRun(ws *workspace.Info, packages []string, phase string, noCache bo
 	parallel := ws.Config.Workspace.Settings.Parallel
 	renderedLevels := 0
 
-	for _, level := range levels {
+	for _, level := range plan.Levels {
 		var levelPkgs []string
 		for _, name := range level.Packages {
-			if len(targetSet) > 0 && !targetSet[name] {
-				continue
-			}
-			pkg, exists := ws.Packages[name]
-			if !exists {
-				continue
-			}
-			if pkg.Config.Phases[phase] == nil {
+			if ws.Packages[name].Config.Phases[phase] == nil {
 				continue
 			}
 			levelPkgs = append(levelPkgs, name)
@@ -257,48 +243,37 @@ func printDryRun(ws *workspace.Info, packages []string, phase string, noCache bo
 			pkg := ws.Packages[name]
 			totalPkgs++
 
-			opts := executor.RunOptions{Phase: phase, NoCache: noCache, Arguments: arguments}
-			key, _ := executor.PhaseCacheKey(ws, name, opts, cacheKeys)
-			cacheKeys[name] = key
-			var entry *cache.Entry
-			if key != "" {
-				entry = store.Lookup(name, phase)
-			}
-			if entry != nil && entry.Key == key {
+			status := plan.Lookup(name)
+			if status.Hit {
 				totalCached++
 				fmt.Printf("    %s  %s\n", ui.Bold.Render(name), ui.Check("cached"))
-			} else {
-				phaseConfig := pkg.Config.Phases[phase]
-				cmdCount := len(phaseConfig.Pre) + len(phaseConfig.Commands) + len(phaseConfig.Post)
-				totalCmds += cmdCount
+				fmt.Println()
+				continue
+			}
 
-				reason := "cache disabled"
-				if key != "" {
-					if entry == nil {
-						reason = "no cache entry"
-					} else {
-						reason = "content changed"
-					}
+			phaseConfig := pkg.Config.Phases[phase]
+			cmdCount := len(phaseConfig.Pre) + len(phaseConfig.Commands) + len(phaseConfig.Post)
+			totalCmds += cmdCount
+
+			label := fmt.Sprintf("will run (%s), %s", ui.FormatCount(cmdCount, "command", "commands"), status.Reason)
+			fmt.Printf("    %s  %s\n", ui.Bold.Render(name), ui.Muted.Render(label))
+
+			printCmdGroup("pre", phaseConfig.Pre)
+			printCmdGroupWithArguments("cmd", phaseConfig.Commands, arguments)
+			printCmdGroup("post", phaseConfig.Post)
+
+			if pkg.Config.Runtime != nil && len(pkg.Config.Runtime.Env) > 0 {
+				var envKeys []string
+				for k := range pkg.Config.Runtime.Env {
+					envKeys = append(envKeys, k)
 				}
-				label := fmt.Sprintf("will run (%s) — %s", ui.FormatCount(cmdCount, "command", "commands"), reason)
-				fmt.Printf("    %s  %s\n", ui.Bold.Render(name), ui.Muted.Render(label))
-
-				printCmdGroup("pre", phaseConfig.Pre)
-				printCmdGroupWithArguments("cmd", phaseConfig.Commands, arguments)
-				printCmdGroup("post", phaseConfig.Post)
-
-				if pkg.Config.Runtime != nil && len(pkg.Config.Runtime.Env) > 0 {
-					var envKeys []string
-					for k := range pkg.Config.Runtime.Env {
-						envKeys = append(envKeys, k)
-					}
-					sort.Strings(envKeys)
-					for _, k := range envKeys {
-						fmt.Printf("      %s  %s=%s\n",
-							ui.Muted.Render("env:"), k, ui.Muted.Render(pkg.Config.Runtime.Env[k]))
-					}
+				sort.Strings(envKeys)
+				for _, k := range envKeys {
+					fmt.Printf("      %s  %s=%s\n",
+						ui.Muted.Render("env:"), k, ui.Muted.Render(pkg.Config.Runtime.Env[k]))
 				}
 			}
+
 			fmt.Println()
 		}
 	}

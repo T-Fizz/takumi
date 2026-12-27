@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/tfitz/takumi/src/cache"
-	"github.com/tfitz/takumi/src/graph"
 	"github.com/tfitz/takumi/src/ui"
 	"github.com/tfitz/takumi/src/workspace"
 )
@@ -82,67 +81,14 @@ func Run(ws *workspace.Info, opts RunOptions) (results []Result, runErr error) {
 		}()
 	}
 
-	// Build graph
-	g := graph.New()
-	for name, pkg := range ws.Packages {
-		g.AddNode(name, pkg.Config.Dependencies)
-	}
-
-	levels, err := g.Sort()
+	plan, err := PlanPhase(ws, opts)
 	if err != nil {
 		return nil, err
 	}
 
-	// Filter to requested packages if specified
-	targetSet := make(map[string]bool)
-	if len(opts.Packages) > 0 {
-		for _, p := range opts.Packages {
-			targetSet[p] = true
-		}
-	}
-
-	store := cache.NewStore(ws.Root)
-	cacheKeys := make(map[string]string) // pkgName → cache key (populated per level)
-
 	var allResults []Result
-
-	for _, level := range levels {
-		// Filter packages in this level
-		var levelPkgs []string
-		for _, name := range level.Packages {
-			if len(targetSet) > 0 && !targetSet[name] {
-				continue
-			}
-			if _, exists := ws.Packages[name]; !exists {
-				continue
-			}
-			levelPkgs = append(levelPkgs, name)
-		}
-
-		if len(levelPkgs) == 0 {
-			continue
-		}
-
-		results := make([]Result, len(levelPkgs))
-		keys := make([]string, len(levelPkgs))
-		var wg sync.WaitGroup
-		for i, name := range levelPkgs {
-			run := func() {
-				results[i], keys[i] = runCached(ws, name, opts, store, cacheKeys)
-			}
-			if opts.Parallel && len(levelPkgs) > 1 {
-				wg.Go(run)
-			} else {
-				run()
-			}
-		}
-		wg.Wait()
-		// Publish keys only after all readers in this level finish.
-		for i, name := range levelPkgs {
-			if ws.Packages[name].Config.Phases[opts.Phase] != nil {
-				cacheKeys[name] = keys[i]
-			}
-		}
+	for _, level := range plan.Levels {
+		results := runLevel(ws, level.Packages, opts, plan)
 		allResults = append(allResults, results...)
 
 		// Check for failures — stop if any package in this level failed
@@ -156,52 +102,51 @@ func Run(ws *workspace.Info, opts RunOptions) (results []Result, runErr error) {
 	return allResults, nil
 }
 
-// PhaseCacheKey is shared by execution and dry runs. An empty key means
-// caching is disabled or an input could not be hashed. A downstream phase
-// cannot safely reuse a result when a dependency ran without a key.
-func PhaseCacheKey(ws *workspace.Info, name string, opts RunOptions, prior map[string]string) (string, int) {
-	pkg := ws.Packages[name]
-	phase := pkg.Config.Phases[opts.Phase]
-	if opts.NoCache || phase == nil || (phase.Cache != nil && !*phase.Cache) {
-		return "", 0
-	}
-	deps := make(map[string]string)
-	for _, dep := range pkg.Config.Dependencies {
-		if key, ok := prior[dep]; ok {
-			if key == "" {
-				return "", 0
-			}
-			deps[dep] = key
+// runLevel preserves package order even when workers finish out of order.
+func runLevel(ws *workspace.Info, packages []string, opts RunOptions, plan *PhasePlan) []Result {
+	results := make([]Result, len(packages))
+	var wg sync.WaitGroup
+	for i, name := range packages {
+		run := func() {
+			results[i] = runCached(ws, name, opts, plan)
+		}
+		if opts.Parallel && len(packages) > 1 {
+			wg.Go(run)
+		} else {
+			run()
 		}
 	}
-	path := filepath.Join(pkg.Dir, workspace.PackageFile)
-	key, count, err := cache.ComputeKey(pkg.Dir, path, opts.Phase, deps, ws.Config.Workspace.Ignore, opts.Arguments)
-	if err != nil {
-		return "", 0
-	}
-	return key, count
+	wg.Wait()
+	return results
 }
 
-func runCached(ws *workspace.Info, name string, opts RunOptions, store *cache.Store, prior map[string]string) (Result, string) {
-	key, count := PhaseCacheKey(ws, name, opts, prior)
-	if key == "" {
-		return runPhase(ws, name, opts), ""
+func runCached(ws *workspace.Info, name string, opts RunOptions, plan *PhasePlan) Result {
+	if ws.Packages[name].Config.Phases[opts.Phase] == nil {
+		return runPhase(ws, name, opts)
 	}
-	if entry := store.Lookup(name, opts.Phase); entry != nil && entry.Key == key {
-		return Result{Package: name, Phase: opts.Phase, Stage: opts.Stage, RunID: opts.RunID, CacheHit: true}, key
+	status := plan.Lookup(name)
+	if status.Hit {
+		return Result{
+			Package:  name,
+			Phase:    opts.Phase,
+			Stage:    opts.Stage,
+			RunID:    opts.RunID,
+			CacheHit: true,
+		}
 	}
+
 	result := runPhase(ws, name, opts)
-	if result.Error == nil && result.ExitCode == 0 {
-		store.Write(&cache.Entry{
-			Key:        key,
+	if status.Key != "" && result.Error == nil && result.ExitCode == 0 {
+		_ = plan.store.Write(&cache.Entry{
+			Key:        status.Key,
 			Package:    name,
 			Phase:      opts.Phase,
 			Timestamp:  time.Now().Format(time.RFC3339),
 			DurationMs: result.Duration.Milliseconds(),
-			FileCount:  count,
+			FileCount:  status.FileCount,
 		})
 	}
-	return result, key
+	return result
 }
 
 // runPhase executes all commands for a single phase of a single package.
@@ -259,11 +204,10 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) Result {
 		}
 	}
 
-	var tail tailBuffer
-	tail.limit = failureExcerptLimit
-	budget := &outputBudget{remaining: defaultTerminalOutputLimit, notice: "output truncated; full log: " + logPath}
-
+	tail := &tailBuffer{limit: failureExcerptLimit}
 	var captured bytes.Buffer
+	stdout, stderr := phaseWriters(opts, pkgName, logFile, tail, &captured)
+
 	runCommand := func(cmdStr string, passArguments bool) error {
 		fmt.Fprintf(logFile, "$ %s\n", formatLoggedCommand(cmdStr, passArguments, opts.Arguments))
 
@@ -281,26 +225,8 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) Result {
 		cmd.Dir = pkg.Dir
 		cmd.Env = env
 
-		// Tee stdout/stderr to both log file and prefixed terminal output
-		prefix := ui.Muted.Render(fmt.Sprintf("[%s] ", pkgName))
-		termOut := io.Writer(os.Stdout)
-		termErr := io.Writer(os.Stderr)
-		if opts.Quiet {
-			termOut = io.Discard
-			termErr = io.Discard
-		}
-		stdout := io.Writer(&prefixWriter{prefix: prefix, w: termOut})
-		stderr := io.Writer(&prefixWriter{prefix: prefix, w: termErr})
-		if !opts.Verbose && !opts.Quiet {
-			stdout = &budgetWriter{budget: budget, w: stdout}
-			stderr = &budgetWriter{budget: budget, w: stderr}
-		}
-		if opts.CaptureOutput {
-			stdout = &budgetWriter{budget: budget, w: &captured}
-			stderr = stdout
-		}
-		cmd.Stdout = io.MultiWriter(logFile, &tail, stdout)
-		cmd.Stderr = io.MultiWriter(logFile, &tail, stderr)
+		cmd.Stdout = stdout
+		cmd.Stderr = stderr
 
 		if err := cmd.Run(); err != nil {
 			result.ExitCode = -1
@@ -344,6 +270,33 @@ func runPhase(ws *workspace.Info, pkgName string, opts RunOptions) Result {
 	fmt.Fprintf(logFile, "# exit code: 0\n")
 	fmt.Fprintf(logFile, "# duration: %s\n", result.Duration)
 	return result
+}
+
+// phaseWriters keeps the full log and failure excerpt in every mode. The
+// output limit applies to the whole phase, including pre and post commands.
+func phaseWriters(opts RunOptions, pkg string, log *os.File, tail *tailBuffer, captured *bytes.Buffer) (io.Writer, io.Writer) {
+	budget := &outputBudget{
+		remaining: defaultTerminalOutputLimit,
+		notice:    "output truncated; full log: " + log.Name(),
+	}
+	if opts.CaptureOutput {
+		combined := io.MultiWriter(log, tail, &budgetWriter{budget: budget, w: captured})
+		return combined, combined
+	}
+	if opts.Quiet {
+		combined := io.MultiWriter(log, tail)
+		return combined, combined
+	}
+
+	prefix := ui.Muted.Render(fmt.Sprintf("[%s] ", pkg))
+	terminal := func(out io.Writer) io.Writer {
+		var stream io.Writer = &prefixWriter{prefix: prefix, w: out}
+		if !opts.Verbose {
+			stream = &budgetWriter{budget: budget, w: stream}
+		}
+		return io.MultiWriter(log, tail, stream)
+	}
+	return terminal(os.Stdout), terminal(os.Stderr)
 }
 
 // NewRunID creates a process-unique, time-sortable run identifier.

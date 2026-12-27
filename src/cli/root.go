@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"github.com/tfitz/takumi/src/cache"
 	"github.com/tfitz/takumi/src/ui"
 	"github.com/tfitz/takumi/src/workspace"
 )
@@ -29,6 +30,8 @@ var osExit = os.Exit
 
 // Execute runs the root command.
 func Execute() {
+	cache.TakumiVersion = version
+
 	// Register dynamic phase commands (deploy, lint, etc.) before cobra
 	// parses args, so they show up in help and tab-completion.
 	registerPhaseCommands()
