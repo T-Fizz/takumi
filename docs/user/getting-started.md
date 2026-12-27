@@ -8,7 +8,17 @@
 brew install T-Fizz/tap/takumi
 ```
 
-Or build from source:
+The default is the latest published release from `main`. Run `brew upgrade takumi` to update it.
+
+To try the latest commit on `dev`, use `brew install --HEAD T-Fizz/tap/takumi` on a fresh install. Homebrew builds it with Go.
+
+You can use `brew upgrade --fetch-HEAD takumi` on either channel. It checks for dev commits only if you installed with `--HEAD`.
+
+Both channels use `takumi`. To switch, run `brew uninstall takumi` and then the install command for the channel you want. Check `takumi --version` for a release number or `HEAD` and a commit ID.
+
+If Homebrew reports an untrusted tap after an upgrade, review the [formula](https://github.com/T-Fizz/homebrew-tap/blob/main/Formula/takumi.rb). Run `brew trust --formula t-fizz/tap/takumi` if you trust it.
+
+### Build from source
 
 ```bash
 git clone https://github.com/T-Fizz/takumi.git
