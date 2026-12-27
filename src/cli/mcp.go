@@ -33,30 +33,36 @@ var mcpResourcesCmd = &cobra.Command{
 	Use:   "resources [name]",
 	Short: "List declared workspace resources or print one text file",
 	Args:  cobra.MaximumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		ws := requireWorkspace()
-		if len(args) == 1 {
-			text, err := takumimcp.ReadResource(ws, args[0])
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprint(cmd.OutOrStdout(), text)
+	RunE:  runMCPResources,
+}
+
+func runMCPResources(cmd *cobra.Command, args []string) error {
+	ws := requireWorkspace()
+	out := cmd.OutOrStdout()
+	if len(args) == 1 {
+		text, err := takumimcp.ReadResource(ws, args[0])
+		if err != nil {
 			return err
 		}
-		resources := ws.Config.Workspace.MCP.Resources
-		for _, name := range slices.Sorted(maps.Keys(resources)) {
-			fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", name, resources[name].Description)
+		_, err = fmt.Fprint(out, text)
+		return err
+	}
+
+	resources := ws.Config.Workspace.MCP.Resources
+	for _, name := range slices.Sorted(maps.Keys(resources)) {
+		if _, err := fmt.Fprintf(out, "%s\t%s\n", name, resources[name].Description); err != nil {
+			return err
 		}
-		return nil
-	},
+	}
+	return nil
 }
 
 var mcpServeCmd = &cobra.Command{
 	Use:   "serve",
 	Short: "Start MCP server over stdio",
-	Long: `Start a Model Context Protocol server that exposes takumi workspace
-tools over stdio. Configure in your AI agent's MCP settings to give
-the agent direct access to build, test, and other operations.`,
+	Args:  cobra.NoArgs,
+	Long: `Serve workspace tools and resources over stdio.
+If takumi.yaml defines agent profiles, select one with --agent <profile>.`,
 	RunE: runMCPServe,
 }
 

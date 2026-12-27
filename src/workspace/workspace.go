@@ -97,7 +97,8 @@ func ScanPackages(root string, ignore []string) (map[string]*DiscoveredPkg, []Sc
 		}
 
 		if prior, ok := pkgs[cfg.Package.Name]; ok {
-			parseErrors = append(parseErrors, ScanError{Path: path, Err: fmt.Errorf("duplicate package %q also defined in %s", cfg.Package.Name, prior.Dir)})
+			err := fmt.Errorf("duplicate package %q also defined in %s", cfg.Package.Name, prior.Dir)
+			parseErrors = append(parseErrors, ScanError{Path: path, Err: err})
 			return nil
 		}
 		pkgs[cfg.Package.Name] = &DiscoveredPkg{

@@ -18,7 +18,7 @@ import (
 	"github.com/tfitz/takumi/src/workspace"
 )
 
-const resourceLimit = 1 << 20
+const resourceLimit = 1 << 20 // 1 MiB
 
 // ReadResource resolves a declared name, never a client-supplied file path.
 // Reopen under the workspace root on every request, including after symlink changes.
@@ -35,6 +35,7 @@ func ReadResource(ws *workspace.Info, name string) (string, error) {
 		return "", err
 	}
 	defer root.Close()
+	// Check before opening so a named pipe cannot block the server.
 	info, err := root.Stat(res.Path)
 	if err != nil {
 		return "", err
@@ -47,6 +48,14 @@ func ReadResource(ws *workspace.Info, name string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !os.SameFile(info, opened) {
+		return "", fmt.Errorf("%s changed while opening, retry the read", res.Path)
+	}
+
 	data, err := io.ReadAll(io.LimitReader(f, resourceLimit+1))
 	if err != nil {
 		return "", err
@@ -65,30 +74,43 @@ func workspaceResources(ws *workspace.Info) ([]server.ServerResource, error) {
 	var result []server.ServerResource
 	for _, name := range slices.Sorted(maps.Keys(resources)) {
 		res := resources[name]
-		if !toolSuffix.MatchString(name) || strings.TrimSpace(res.Description) == "" {
+		if !mcpName.MatchString(name) || strings.TrimSpace(res.Description) == "" {
 			return nil, fmt.Errorf("workspace.mcp.resources.%s requires a valid name and description", name)
 		}
 		if _, err := ReadResource(ws, name); err != nil {
 			return nil, fmt.Errorf("workspace.mcp.resources.%s: %w", name, err)
 		}
 		uri := "takumi://workspace/" + name
-		media := "text/plain"
+		mimeType := "text/plain"
 		if strings.EqualFold(filepath.Ext(res.Path), ".md") {
-			media = "text/markdown"
+			mimeType = "text/markdown"
 		}
+		resource := gomcp.NewResource(uri, name,
+			gomcp.WithResourceDescription(strings.TrimSpace(res.Description)),
+			gomcp.WithMIMEType(mimeType),
+		)
 		result = append(result, server.ServerResource{
-			Resource: gomcp.NewResource(uri, name, gomcp.WithResourceDescription(res.Description), gomcp.WithMIMEType(media)),
-			Handler: func(_ context.Context, req gomcp.ReadResourceRequest) ([]gomcp.ResourceContents, error) {
-				if req.Params.URI != uri {
-					return nil, fmt.Errorf("unexpected resource URI")
-				}
-				text, err := ReadResource(ws, name)
-				if err != nil {
-					return nil, err
-				}
-				return []gomcp.ResourceContents{gomcp.TextResourceContents{URI: uri, MIMEType: media, Text: text}}, nil
-			},
+			Resource: resource,
+			Handler:  resourceHandler(ws, resource),
 		})
 	}
 	return result, nil
+}
+
+func resourceHandler(ws *workspace.Info, resource gomcp.Resource) server.ResourceHandlerFunc {
+	return func(_ context.Context, req gomcp.ReadResourceRequest) ([]gomcp.ResourceContents, error) {
+		if req.Params.URI != resource.URI {
+			return nil, fmt.Errorf("unexpected resource URI")
+		}
+		text, err := ReadResource(ws, resource.Name)
+		if err != nil {
+			return nil, err
+		}
+		content := gomcp.TextResourceContents{
+			URI:      resource.URI,
+			MIMEType: resource.MIMEType,
+			Text:     text,
+		}
+		return []gomcp.ResourceContents{content}, nil
+	}
 }

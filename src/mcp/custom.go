@@ -2,28 +2,26 @@ package mcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
-	"regexp"
+	"reflect"
 	"slices"
 	"strings"
 
 	gomcp "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	"github.com/tfitz/takumi/src/config"
 	"github.com/tfitz/takumi/src/executor"
 	"github.com/tfitz/takumi/src/workspace"
 )
 
-// Keep the complete, prefixed tool name within 64 ASCII characters.
-var toolSuffix = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,57}$`)
-
 func workspaceTools(ws *workspace.Info) ([]server.ServerTool, error) {
 	tools := builtinTools()
-	owners := map[string]string{}
+	owners := make(map[string]string)
 	for _, builtin := range tools {
 		owners[builtin.Tool.Name] = "built-in tool"
 	}
+
 	for _, pkg := range sortedPackageNames(ws) {
 		phases := ws.Packages[pkg].Config.Phases
 		for _, phase := range slices.Sorted(maps.Keys(phases)) {
@@ -31,79 +29,123 @@ func workspaceTools(ws *workspace.Info) ([]server.ServerTool, error) {
 			if cfg == nil || cfg.MCP == nil {
 				continue
 			}
-			tool := cfg.MCP
-			field := fmt.Sprintf("%s phases.%s.mcp", pkg, phase)
-			if !toolSuffix.MatchString(tool.Name) || strings.TrimSpace(tool.Description) == "" {
-				return nil, fmt.Errorf("%s requires a name (1-57 letters, digits, _ or -) and description", field)
+
+			field := fmt.Sprintf("%s phases.%s", pkg, phase)
+			if err := validatePhaseTool(pkg, phase, cfg); err != nil {
+				return nil, fmt.Errorf("%s: %w", field, err)
 			}
-			if strings.TrimSpace(pkg) == "" || strings.TrimSpace(phase) == "" || strings.ContainsAny(pkg+phase, "/\\\x00") || len(cfg.Commands) == 0 {
-				return nil, fmt.Errorf("%s requires valid package and phase names and at least one command", field)
+			name := "takumi_" + cfg.MCP.Name
+			if owner, exists := owners[name]; exists {
+				return nil, fmt.Errorf("%s.mcp conflicts with %s for tool %q", field, owner, name)
 			}
-			name := "takumi_" + tool.Name
-			if owner, ok := owners[name]; ok {
-				return nil, fmt.Errorf("%s conflicts with %s for tool %q", field, owner, name)
-			}
-			owners[name] = field
-			def := gomcp.NewTool(name,
-				gomcp.WithDescription(strings.TrimSpace(tool.Description)),
-				gomcp.WithReadOnlyHintAnnotation(tool.ReadOnly),
-				gomcp.WithBoolean("no_cache", gomcp.Description("Run again even if the phase is cached.")))
-			tools = append(tools, server.ServerTool{Tool: def, Handler: phaseHandler(ws, pkg, phase)})
+			owners[name] = field + ".mcp"
+
+			tool := gomcp.NewTool(name,
+				gomcp.WithDescription(strings.TrimSpace(cfg.MCP.Description)),
+				gomcp.WithReadOnlyHintAnnotation(cfg.MCP.ReadOnly),
+				gomcp.WithBoolean("no_cache", gomcp.Description("Run even if the phase is cached.")),
+			)
+			tools = append(tools, server.ServerTool{
+				Tool:    tool,
+				Handler: phaseHandler(ws, pkg, phase),
+			})
 		}
 	}
 	return tools, nil
 }
 
-// Bind the package and phase at registration. Requests cannot select another
-// package, supply shell arguments or change the registered action.
+func validatePhaseTool(pkg, phase string, cfg *config.Phase) error {
+	// Both names become part of the log and cache filenames.
+	if strings.TrimSpace(pkg) == "" || strings.TrimSpace(phase) == "" || strings.ContainsAny(pkg+phase, "/\\\x00") {
+		return fmt.Errorf("invalid package or phase name")
+	}
+	if !mcpName.MatchString(cfg.MCP.Name) {
+		return fmt.Errorf("mcp.name must contain 1-57 letters, digits, underscores or hyphens")
+	}
+	if strings.TrimSpace(cfg.MCP.Description) == "" {
+		return fmt.Errorf("mcp.description is required")
+	}
+	if len(cfg.Commands) == 0 {
+		return fmt.Errorf("commands must contain at least one command")
+	}
+	for i, command := range cfg.Commands {
+		if strings.TrimSpace(command) == "" {
+			return fmt.Errorf("commands[%d] cannot be blank", i)
+		}
+	}
+	return nil
+}
+
+// Bind the package and phase at registration. The caller can only bypass the cache.
 func phaseHandler(ws *workspace.Info, pkg, phase string) server.ToolHandlerFunc {
 	return func(_ context.Context, req gomcp.CallToolRequest) (*gomcp.CallToolResult, error) {
-		args := req.GetArguments()
-		if req.GetRawArguments() != nil && args == nil {
-			return gomcp.NewToolResultError("expected an arguments object"), nil
+		noCache, err := parseNoCache(req)
+		if err != nil {
+			return gomcp.NewToolResultError(err.Error()), nil
 		}
-		for k, v := range args {
-			if _, ok := v.(bool); k != "no_cache" || !ok {
-				return gomcp.NewToolResultError("only the boolean no_cache argument is accepted"), nil
-			}
+
+		// Refresh dependency edges on every call without silently changing
+		// the command or profile that the client originally discovered.
+		current, err := workspace.Load(ws.Root)
+		if err != nil {
+			return gomcp.NewToolResultError(err.Error()), nil
 		}
-		results, err := executor.Run(ws, executor.RunOptions{
-			Phase: phase, Packages: []string{pkg}, Quiet: true, CaptureOutput: true, NoCache: req.GetBool("no_cache", false),
+		if current == nil || len(current.ParseErrors) > 0 {
+			return gomcp.NewToolResultError("invalid workspace, run takumi validate"), nil
+		}
+		if !reflect.DeepEqual(current.Config, ws.Config) || !reflect.DeepEqual(current.Packages[pkg], ws.Packages[pkg]) {
+			return gomcp.NewToolResultError("manifest changed, restart the MCP server"), nil
+		}
+
+		results, err := executor.Run(current, executor.RunOptions{
+			Phase:         phase,
+			Packages:      []string{pkg},
+			CaptureOutput: true,
+			NoCache:       noCache,
 		})
+		if len(results) == 0 && err != nil {
+			return gomcp.NewToolResultError(err.Error()), nil
+		}
 		if len(results) != 1 {
-			return gomcp.NewToolResultError(fmt.Sprintf("cannot run %s for %s: %v", phase, pkg, err)), nil
+			return gomcp.NewToolResultError(fmt.Sprintf("expected one result for %s in %s, got %d", phase, pkg, len(results))), nil
 		}
 		result := results[0]
 		if !result.CacheHit {
 			_ = executor.RecordMetrics(ws.Root, results)
 		}
-		if err != nil {
-			return gomcp.NewToolResultError(fmt.Sprintf("%v (exit %d)\n%s", err, result.ExitCode, result.Output)), nil
-		}
-		if result.CacheHit {
-			return gomcp.NewToolResultText("Cached. Set no_cache to true to run again and retrieve output."), nil
-		}
-		if result.Output == "" {
-			return gomcp.NewToolResultText(fmt.Sprintf("%s completed for %s", phase, pkg)), nil
-		}
-		return gomcp.NewToolResultText(result.Output), nil
+		return phaseResult(result, err), nil
 	}
 }
 
-// ValidateConfig checks the same declarations used to construct the server.
-func ValidateConfig(ws *workspace.Info) error {
-	_, _, err := catalog(ws)
-	return err
+func parseNoCache(req gomcp.CallToolRequest) (bool, error) {
+	args := req.GetArguments()
+	if req.GetRawArguments() != nil && args == nil {
+		return false, fmt.Errorf("expected an arguments object")
+	}
+	if len(args) == 0 {
+		return false, nil
+	}
+	noCache, ok := args["no_cache"].(bool)
+	if !ok || len(args) != 1 {
+		return false, fmt.Errorf("only the boolean no_cache argument is accepted")
+	}
+	return noCache, nil
 }
 
-func catalog(ws *workspace.Info) ([]server.ServerTool, []server.ServerResource, error) {
-	tools, toolErr := workspaceTools(ws)
-	resources, resourceErr := workspaceResources(ws)
-	if err := errors.Join(toolErr, resourceErr); err != nil {
-		return nil, nil, err
+func phaseResult(result executor.Result, err error) *gomcp.CallToolResult {
+	switch {
+	case result.ExitCode != 0:
+		return gomcp.NewToolResultError(fmt.Sprintf("%s failed for %s (exit %d)\n%s",
+			result.Phase, result.Package, result.ExitCode, result.Output))
+	case result.Error != nil:
+		return gomcp.NewToolResultError(result.Error.Error())
+	case err != nil:
+		return gomcp.NewToolResultError(err.Error())
+	case result.CacheHit:
+		return gomcp.NewToolResultText("Cached. Set no_cache to true to run again and retrieve output.")
+	case result.Output == "":
+		return gomcp.NewToolResultText(fmt.Sprintf("%s completed for %s", result.Phase, result.Package))
+	default:
+		return gomcp.NewToolResultText(result.Output)
 	}
-	if err := validateAgents(ws.Config.Workspace.MCP.Agents, tools, resources); err != nil {
-		return nil, nil, err
-	}
-	return tools, resources, nil
 }

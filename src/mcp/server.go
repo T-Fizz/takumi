@@ -3,24 +3,31 @@
 package mcp
 
 import (
+	"errors"
 	"fmt"
-	"maps"
 	"os"
+	"regexp"
 	"slices"
 
 	"github.com/mark3labs/mcp-go/server"
-	"github.com/tfitz/takumi/src/config"
 	"github.com/tfitz/takumi/src/workspace"
 )
 
-// NewServer preserves the no-argument constructor. Use NewWorkspaceServer
-// to select an agent or report configuration errors to the caller.
+// All MCP names use the same alphabet. Leave room for "takumi_" in a 64-byte tool name.
+var mcpName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,57}$`)
+
+// NewServer returns a server with no capabilities if configuration fails.
+// Use NewWorkspaceServer to select a profile and receive startup errors.
 func NewServer() *server.MCPServer {
 	s, err := NewWorkspaceServer("")
 	if err != nil {
-		return server.NewMCPServer("takumi", "0.1.0")
+		return emptyServer()
 	}
 	return s
+}
+
+func emptyServer() *server.MCPServer {
+	return server.NewMCPServer("takumi", "0.1.0")
 }
 
 // NewWorkspaceServer registers only the capabilities allowed for this
@@ -34,7 +41,7 @@ func NewWorkspaceServer(agent string) (*server.MCPServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := server.NewMCPServer("takumi", "0.1.0")
+	s := emptyServer()
 	if ws == nil {
 		if agent != "" {
 			return nil, fmt.Errorf("MCP profile %q requires a workspace", agent)
@@ -52,7 +59,7 @@ func NewWorkspaceServer(agent string) (*server.MCPServer, error) {
 	}
 	if len(ws.ParseErrors) > 0 {
 		// Keep validation available for workspaces with broken manifests.
-		if agent == "" || slices.Contains(profile.Tools, "takumi_validate") {
+		if agent == "" || slices.Contains(profile.Tools, validateTool.Name) {
 			s.AddTool(validateTool, handleValidate)
 		}
 		return s, nil
@@ -74,43 +81,20 @@ func NewWorkspaceServer(agent string) (*server.MCPServer, error) {
 	return s, nil
 }
 
-func validateAgents(profiles map[string]config.MCPAgent, tools []server.ServerTool, resources []server.ServerResource) error {
-	if profiles == nil {
-		return nil
-	}
-	if len(profiles) == 0 {
-		return fmt.Errorf("workspace.mcp.agents requires at least one profile")
-	}
-	names := map[string]bool{}
-	for _, tool := range tools {
-		names[tool.Tool.Name] = true
-	}
-	keys := map[string]bool{}
-	for _, resource := range resources {
-		keys[resource.Resource.Name] = true
-	}
-	for _, name := range slices.Sorted(maps.Keys(profiles)) {
-		profile := profiles[name]
-		if !toolSuffix.MatchString(name) || len(profile.Tools)+len(profile.Resources) == 0 {
-			return fmt.Errorf("workspace.mcp.agents.%s requires a valid name and at least one tool or resource", name)
-		}
-		if err := checkAccessList(name, "tools", profile.Tools, names); err != nil {
-			return err
-		}
-		if err := checkAccessList(name, "resources", profile.Resources, keys); err != nil {
-			return err
-		}
-	}
-	return nil
+// ValidateConfig checks exactly the declarations used at server startup.
+func ValidateConfig(ws *workspace.Info) error {
+	_, _, err := catalog(ws)
+	return err
 }
 
-func checkAccessList(profile, field string, items []string, known map[string]bool) error {
-	seen := map[string]bool{}
-	for _, item := range items {
-		if !known[item] || seen[item] {
-			return fmt.Errorf("workspace.mcp.agents.%s.%s: unknown or duplicate entry %q", profile, field, item)
-		}
-		seen[item] = true
+func catalog(ws *workspace.Info) ([]server.ServerTool, []server.ServerResource, error) {
+	tools, toolErr := workspaceTools(ws)
+	resources, resourceErr := workspaceResources(ws)
+	if err := errors.Join(toolErr, resourceErr); err != nil {
+		return nil, nil, err
 	}
-	return nil
+	if err := validateAgents(ws.Config.Workspace.MCP.Agents, tools, resources); err != nil {
+		return nil, nil, err
+	}
+	return tools, resources, nil
 }

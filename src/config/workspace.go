@@ -26,6 +26,7 @@ type Workspace struct {
 	AI         WorkspaceAIRef      `yaml:"ai,omitempty"`
 }
 
+// WorkspaceMCP declares the documents and access profiles available to the server.
 type WorkspaceMCP struct {
 	Resources map[string]MCPResource `yaml:"resources,omitempty"`
 	Agents    map[string]MCPAgent    `yaml:"agents,omitempty"`
@@ -37,6 +38,7 @@ type MCPAgent struct {
 	Resources []string `yaml:"resources,omitempty"`
 }
 
+// MCPResource identifies a text file relative to the workspace root.
 type MCPResource struct {
 	Path        string `yaml:"path"`
 	Description string `yaml:"description"`
