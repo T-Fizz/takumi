@@ -1,8 +1,10 @@
 # 匠 Takumi
 
-Takumi is a build and workspace manager for developers and coding agents. Define commands per repo, track package dependencies, and run only the builds and tests affected by a change.
+**Switch projects without switching workflows.**
 
-For example, `takumi test` can run `go test ./...` in a Go service and `npm test` in a web client. Each repo keeps its own config and cache.
+Every repository has its own build commands, dependencies and conventions. Takumi lets you define them once so your team and coding agents can get to work immediately.
+
+Keep your existing tools. Build only what's affected. Stop explaining your project to every new agent session.
 
 [Try the demo](#try-the-demo) · [Configure a repo](#set-up-a-repo) · [MCP tools and resources](docs/user/ai-skills.md#custom-tools-and-resources) · [Good first issues](https://github.com/T-Fizz/takumi/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
@@ -37,6 +39,8 @@ Changed shared/message: shared and app rebuilt, other stayed cached
 ```
 
 ## Set up a repo
+
+`takumi test` can run `go test ./...` in a Go service and `npm test` in a web client. Each repo keeps its own config and cache.
 
 Run `takumi init --agent none` in the repo root. To set up a coding agent too, [choose your client](docs/user/ai-skills.md) in place of `none`.
 

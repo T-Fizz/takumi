@@ -67,13 +67,19 @@ class SiteTests(unittest.TestCase):
         class Links(HTMLParser):
             def handle_starttag(self,tag,attrs):
                 for k,v in attrs:
+                    if k == "property" and v == "og:description":
+                        self.description = dict(attrs)["content"]
                     if k=="href":
                         resolved=urljoin("https://example.org/takumi/",v)
                         if not (resolved.startswith(site.REPO) or resolved=="https://example.org/takumi/#demo"):
                             raise ValueError(v)
                         if "/main/" in resolved:
                             assert (site.ROOT/resolved.partition("/main/")[2]).exists(),resolved
-        Links().feed(html)
+        page = Links()
+        page.feed(html)
+        self.assertTrue(page.description)
+        self.assertNotIn("**", page.description)
+        self.assertNotIn("`", page.description)
         self.assertIn("sh examples/quickstart/demo.sh", html)
         self.assertIn("With Takumi installed", html)
         self.assertNotIn("go build", html)
