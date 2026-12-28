@@ -74,5 +74,9 @@ class SiteTests(unittest.TestCase):
                         if "/main/" in resolved:
                             assert (site.ROOT/resolved.partition("/main/")[2]).exists(),resolved
         Links().feed(html)
+        self.assertIn("sh examples/quickstart/demo.sh", html)
+        self.assertIn("With Takumi installed", html)
+        self.assertNotIn("go build", html)
+        self.assertIn("other stayed cached", html)
         for expected in ("viewport","focus-visible","og:title","og:description","og:image","id=\"demo\"","<h1>"):
             self.assertIn(expected,html)
