@@ -56,6 +56,7 @@ benchmark-iterate:
 	@exit 1
 
 test-all: test integration-test benchmark-perf
+	sh tests/completion.sh
 	PATH="$(CURDIR)/build:$$PATH" sh examples/quickstart/demo.sh
 	python3 tests/installer.py
 	python3 tests/onboarding.py
