@@ -1,0 +1,12 @@
+{
+  "name": "takumi-plugins",
+  "interface": { "displayName": "Takumi" },
+  "plugins": [
+    {
+      "name": "takumi",
+      "source": { "source": "local", "path": "./plugins/takumi" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    }
+  ]
+}

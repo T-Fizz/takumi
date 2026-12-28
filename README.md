@@ -2,7 +2,7 @@
 
 Takumi is a task runner for builds and tests. Configure `takumi test` to run `go test ./...` in a Go service and `npm test` in a web client. Each repo keeps its own config and cache.
 
-[Try the demo](#try-the-demo) · [Configure a repo](#set-up-a-repo) · [MCP tools and resources](docs/user/ai-skills.md#custom-tools-and-resources) · [Good first issues](https://github.com/T-Fizz/takumi/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+[Try the demo](#try-the-demo) · [Configure a repo](#set-up-a-repo) · [Editor plugins](docs/user/ai-skills.md#install-the-plugin) · [MCP tools and resources](docs/user/ai-skills.md#custom-tools-and-resources) · [Good first issues](https://github.com/T-Fizz/takumi/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
 ## Install
 
