@@ -1,6 +1,8 @@
 # 匠 Takumi
 
-Takumi runs the build and test commands you define in each repo. For example, `takumi test` can run `go test ./...` in a Go service and `npm test` in a web client.
+Takumi is a task runner for builds and tests. Configure `takumi test` to run `go test ./...` in a Go service and `npm test` in a web client. Each repo keeps its own config and cache.
+
+[Try the demo](#try-the-demo) · [Configure a repo](#set-up-a-repo) · [MCP tools and resources](docs/user/ai-skills.md#custom-tools-and-resources) · [Good first issues](https://github.com/T-Fizz/takumi/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
 ## Install
 
@@ -10,13 +12,33 @@ Install once with Homebrew on macOS or Linux.
 brew install T-Fizz/tap/takumi
 ```
 
+[Download a binary](https://github.com/T-Fizz/takumi/releases/latest) for macOS, Linux or Windows, or [build from source](docs/user/getting-started.md#build-from-source).
+
+## Try the demo
+
+The [example](examples/quickstart/README.md) builds three packages in a temporary Git repo. The app depends on `shared`. The third package, `other`, is independent.
+
+With Takumi installed, run these commands in a POSIX shell with Git 2.28+.
+
+```sh
+git clone --depth 1 https://github.com/T-Fizz/takumi.git
+cd takumi
+sh examples/quickstart/demo.sh
+```
+
+The script checks which commands actually ran on each build.
+
+```text
+Cold build: shared before app, other independent
+Second build: 0 commands rerun
+Changed shared/message: shared and app rebuilt, other stayed cached
+```
+
 ## Set up a repo
 
-At the root of an existing repo, run `takumi init` and choose **Skip** when prompted.
+Run `takumi init --agent none` in the repo root. To set up a coding agent too, [choose your client](docs/user/ai-skills.md) in place of `none`.
 
-For a new project, run `takumi init --root my-project`, choose **Skip**, then `cd my-project`.
-
-Replace the sample commands in `takumi-pkg.yaml`. A Go module can use these phases.
+Keep the generated `package` section in `takumi-pkg.yaml` and replace `phases` with your commands. Here’s an example for a Go module.
 
 ```yaml
 phases:
@@ -35,36 +57,30 @@ takumi validate
 takumi test
 ```
 
-Repeat setup in each repo with its own commands. Each checkout keeps its own cache and logs.
+Commit `takumi.yaml`, `takumi-pkg.yaml` and `.takumi/TAKUMI.md` so teammates can run `takumi test` after cloning.
 
-Commit `takumi.yaml`, `takumi-pkg.yaml`, and `.takumi/TAKUMI.md` so teammates can run `takumi test` after cloning.
+Use `takumi test --no-cache` for a fresh run. For a command that should always run, set [`cache: false`](docs/user/cache.md#always-run-a-phase) on its phase.
 
-## Try the demo
+## Use a custom command from the terminal or an agent
 
-The [demo](examples/quickstart/README.md) builds three packages in a temporary Git repo. The app depends on `shared`. The third package, `other`, builds independently.
+Add this entry under `phases` to print the path to your roadmap with `takumi roadmap`.
 
-Use a POSIX shell on macOS or Linux with Git 2.28+ and Go 1.26.2+. The first build may download Go modules. The demo itself runs offline.
-
-```sh
-git clone https://github.com/T-Fizz/takumi.git
-cd takumi
-go build -o ./build/takumi ./cmd/takumi
-export PATH="$PWD/build:$PATH"
-cat examples/quickstart/*/takumi-pkg.yaml
-sh examples/quickstart/demo.sh
+```yaml
+  roadmap:
+    cache: false
+    commands:
+      - echo "docs/ROADMAP.md"
+    mcp:
+      name: roadmap
+      description: Print the roadmap path
+      read_only: true
 ```
 
-The demo prints these results as it runs.
-
-```text
-Cold build: shared before app, other independent
-Second build: 0 commands rerun
-Changed build: shared and app only
-```
+Start [Takumi’s MCP server](docs/user/ai-skills.md#mcp-server) with `takumi mcp serve`. The `mcp` block exposes `takumi_roadmap` to connected clients. Commands run with your permissions. To share the file contents without running a command, use an [MCP resource](docs/user/ai-skills.md#custom-tools-and-resources).
 
 ## Work with multiple packages
 
-List dependencies in each package's `takumi-pkg.yaml`. Takumi builds dependencies first, runs independent packages in parallel, and reuses cached results when inputs match.
+List dependencies in each package's `takumi-pkg.yaml`. Takumi builds dependencies first, can run independent packages in parallel, and reuses cached results when inputs match.
 
 ```sh
 takumi graph
@@ -93,18 +109,18 @@ export PATH="$HOME/.local/bin:$PATH"
 takumi --version
 ```
 
-Rerun the installer to upgrade. To pin a version, set `TAKUMI_VERSION=v1.0.3`. To uninstall, run `TAKUMI_INSTALL_DIR="$HOME/.local/bin" sh uninstall.sh` or `brew uninstall T-Fizz/tap/takumi`.
+Rerun the installer to upgrade. To pin a version, set `TAKUMI_VERSION=v1.2.0`. To uninstall, run `TAKUMI_INSTALL_DIR="$HOME/.local/bin" sh uninstall.sh` or `brew uninstall T-Fizz/tap/takumi`.
 
 For a manual install, download the archive and `checksums.txt` from the same [release](https://github.com/T-Fizz/takumi/releases). Compare the hash with the entry for the exact filename before extracting the executable to a directory on your PATH.
 
 ```sh
 # macOS
-shasum -a 256 takumi_1.0.3_darwin_arm64.tar.gz
+shasum -a 256 takumi_1.2.0_darwin_arm64.tar.gz
 ```
 
 ```powershell
 # Windows
-Get-FileHash .\takumi_1.0.3_windows_amd64.zip -Algorithm SHA256
+Get-FileHash .\takumi_1.2.0_windows_amd64.zip -Algorithm SHA256
 ```
 
 The checksum verifies file integrity. The publisher supplies both files.
@@ -119,7 +135,10 @@ The checksum verifies file integrity. The publisher supplies both files.
 - [Troubleshooting](docs/user/troubleshooting.md)
 - [Benchmarks](docs/dev/benchmarks.md)
 - [Release process](docs/dev/releasing.md)
-- [Contributing](CONTRIBUTING.md)
+
+## Contribute
+
+[Pick a good first issue](https://github.com/T-Fizz/takumi/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [report a problem](https://github.com/T-Fizz/takumi/issues/new/choose). Include the command, what you expected and what happened. See [Contributing](CONTRIBUTING.md) for local checks and how to open a PR against `dev`.
 
 ## License
 

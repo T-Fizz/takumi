@@ -26,17 +26,27 @@ echo 'Cold build: shared before app, other independent'
 takumi build
 test "$(wc -l < .takumi/executed)" -eq 3
 echo 'Second build: 0 commands rerun'
+
+# The log is outside the package inputs. Check each build independently.
+check_rebuild() {
+    : > .takumi/executed
+    takumi build "$@"
+    test "$(cat .takumi/executed)" = "$(printf 'shared\napp')"
+    test "$(cat .takumi/greeting)" = "$(cat shared/message app/suffix)"
+}
+
 echo welcome > shared/message
+check_rebuild
+echo 'Changed shared/message: shared and app rebuilt, other stayed cached'
+
 git commit -qm change -- shared/message
 changed=$(takumi affected --since HEAD~1)
 echo "$changed"
-echo "$changed" | grep -w shared
-echo "$changed" | grep -w app
-if echo "$changed" | grep -w other; then exit 1; fi
+echo "$changed" | grep -qw shared
+echo "$changed" | grep -qw app
+if echo "$changed" | grep -qw other; then exit 1; fi
 # --affected compares against HEAD. Recreate the same delta in the working tree.
 echo hi > shared/message
-takumi build --affected --no-cache
-test "$(tail -2 .takumi/executed)" = "$(printf 'shared\napp')"
-test "$(wc -l < .takumi/executed)" -eq 5
-echo 'Changed build: shared and app only'
+check_rebuild --affected --no-cache
+echo 'Forced affected build: shared and app only'
 grep -m1 'takumi build' .takumi/TAKUMI.md
