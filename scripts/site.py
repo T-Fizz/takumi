@@ -143,7 +143,7 @@ def landing():
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Takumi · One test command across your repos</title>
-<meta name="description" content="Give each repository its own commands, dependencies and agent instructions. Try a local build with Git and Go.">
+<meta name="description" content="Give each repository its own commands, dependencies and agent instructions. Try a cached build in a temporary Git repo.">
 <meta property="og:title" content="Takumi · Install once, configure each repo">
 <meta property="og:type" content="website">
 <meta property="og:url" content="{REPO}">
@@ -166,14 +166,14 @@ article{{min-width:0}}p{{max-width:60ch}}strong{{font-size:1.35rem}}
 <pre>{escape(install)}</pre>
 <p>macOS or Linux with Homebrew. <a href="{REPO}/blob/main/docs/user/getting-started.md">Initialize your first repo</a></p>
 <section id="demo"><article><h2>Try an isolated build</h2>
-<p>Use Git 2.28+, Go 1.26.2+ and a POSIX shell. Review the manifests first. The example builds from source and runs in a temporary directory.</p>
+<p>With Takumi installed, use Git 2.28+ and a POSIX shell. The example runs in a temporary directory.</p>
 <pre>{escape(commands)}</pre></article>
 <article><h2>Change one library</h2>
 <p>The app depends on the shared library. The third package builds independently. The demo verifies each step with an execution log.</p>
 <pre>{escape(output)}</pre>
 <a href="{REPO}/tree/main/examples/quickstart">Read the example</a></article></section>
-<p><a href="{REPO}/blob/main/docs/dev/benchmarks.md">Benchmark status</a> · No verified token savings yet.</p>
-<nav><a href="{REPO}">Star Takumi on GitHub</a><a href="{REPO}/issues/new/choose">Report a workflow</a></nav></main></html>"""
+<p><a href="{REPO}/blob/main/docs/user/cache.md">How caching works</a> · <a href="{REPO}/contribute">Good first issues</a></p>
+<nav><a href="{REPO}">Star Takumi on GitHub</a><a href="{REPO}/issues/new/choose">Report a problem</a></nav></main></html>"""
 
 
 if __name__ == "__main__":
