@@ -1,26 +1,15 @@
-# What changed?
+# Which packages rebuild?
 
-Run `sh examples/quickstart/demo.sh` from the checkout with takumi on PATH. It uses Git 2.28+, sh and standard Unix utilities. Read the three takumi-pkg.yaml files and the script first. The script stages the example in a disposable repo, generates .takumi from a sibling scaffold, and deletes the temporary directory on exit.
+With Takumi and Git 2.28+ installed, run `sh examples/quickstart/demo.sh` in a POSIX shell from the repo root. The [script](demo.sh) copies the example into a temporary Git repo and removes it on exit.
 
-```text
-takumi validate
-✓ All configs valid
-takumi graph
-3 packages in 2 levels
-takumi build --dry-run
-takumi build
-Cold build: shared before app, other independent
-takumi build
-3 cached
-Second build: 0 commands rerun
-takumi affected --since HEAD~1
-2 packages affected (1 package direct, 1 package downstream)
-takumi build --affected --no-cache
-Changed build: shared and app only
-```
+The `shared` package copies a message. The `app` package adds a suffix to make a greeting. The `other` package copies an unrelated note.
 
-The script commits one change to shared/message, then edits the file again because build --affected uses the working tree against HEAD. The execution log lives under .takumi outside package inputs. Disabling cache on the final build makes any extra execution visible.
+| Step | Result |
+| --- | --- |
+| Run `takumi build` | All three packages run. `shared` runs before `app`. |
+| Run it again | All three results come from the cache. |
+| Edit `shared/message` and run `takumi build` | `shared` and `app` run again. `other` stays cached. |
+| Commit the edit and run `takumi affected --since HEAD~1` | Takumi lists `shared` as changed and `app` as a dependent. |
+| Edit the message again and run `takumi build --affected --no-cache` | Only `shared` and `app` run, even with caching disabled. |
 
-The generated .takumi/TAKUMI.md says “Build packages in dependency order”. Try asking your agent “Read .takumi/TAKUMI.md, inspect the manifests, and show me the dry run for a change in shared. Which package can I skip?”
-
-Record the output locally with `asciinema rec -c 'sh examples/quickstart/demo.sh' demo.cast` using asciinema 2, or use the transcript above.
+Each package appends its name to `.takumi/executed` when it runs. The script checks that log and the contents of the greeting. The last step uses a new edit because `--affected` compares the working tree with `HEAD`.
