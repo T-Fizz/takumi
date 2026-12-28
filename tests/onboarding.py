@@ -89,6 +89,12 @@ esac
         run(*add)
         subprocess.run([client,"mcp","remove","takumi"],env=env,cwd=home,check=True)
         print("Installed Codex CLI registration verified in temporary home")
+
+    # Launch the published plugin configuration against the temporary workspace.
+    plugin = Path("plugins/takumi/mcp.json")
+    server = json.loads(plugin.read_text())["mcpServers"]["takumi"]
+    assert server == {"command": "takumi", "args": ["mcp", "serve"]}, server
+
     def mcp_session(calls, *flags, expected_warning=None):
         initialize = {
             "protocolVersion": "2024-11-05",
@@ -104,7 +110,7 @@ esac
 
         lines = [json.dumps({"jsonrpc": "2.0", **request}) for request in requests]
         reply = subprocess.run(
-            [binary, "mcp", "serve", *flags],
+            [server["command"], *server["args"], *flags],
             input="\n".join(lines) + "\n",
             cwd=home, env=env, text=True, capture_output=True, timeout=15, check=True,
         )

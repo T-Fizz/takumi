@@ -1,0 +1,16 @@
+{
+  "name": "takumi-plugins",
+  "owner": {
+    "name": "T-Fizz"
+  },
+  "plugins": [
+    {
+      "name": "takumi",
+      "source": "./plugins/takumi",
+      "description": "Inspect package dependencies and run builds and tests with Takumi."
+    }
+  ],
+  "metadata": {
+    "description": "Takumi tools for local builds and tests."
+  }
+}

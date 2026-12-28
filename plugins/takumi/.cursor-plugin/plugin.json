@@ -1,0 +1,17 @@
+{
+  "name": "takumi",
+  "version": "1.0.0",
+  "description": "Inspect package dependencies and run builds and tests with Takumi.",
+  "author": {
+    "name": "T-Fizz"
+  },
+  "repository": "https://github.com/T-Fizz/takumi",
+  "license": "AGPL-3.0-only",
+  "mcpServers": "./mcp.json",
+  "displayName": "Takumi",
+  "keywords": [
+    "build",
+    "test",
+    "mcp"
+  ]
+}

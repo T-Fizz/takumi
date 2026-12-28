@@ -18,6 +18,40 @@ Run `takumi init --agent <name>` in a new workspace. Takumi writes the command g
 
 Use `--agent none` to create the guide without editing client files. In an existing workspace, preview changes with `takumi agent setup codex --dry-run`, then run `takumi agent setup codex`.
 
+## Install the plugin
+
+The [Takumi plugin](../../plugins/takumi/README.md) adds a workspace skill and starts `takumi mcp serve` over stdio. [Install the CLI](getting-started.md) first. Check `takumi --version` on the PATH your client uses. The plugin runs the installed binary, so you can update it separately.
+
+Use one registration per client. If you've already configured Takumi through `mcp install` or a project MCP file, skip the plugin or remove the duplicate entry. For a workspace with [access profiles](#agent-profiles), use a project MCP configuration with `--agent <profile>` instead. The plugin never selects a profile.
+
+From a local checkout of the **Takumi source repository**, use the commands for your client.
+
+### Codex
+
+```sh
+codex plugin marketplace add "$PWD"
+codex plugin add takumi@takumi-plugins
+```
+
+Start a new session in your project. Run `codex mcp list` to check that Takumi is enabled. To uninstall, run `codex plugin remove takumi@takumi-plugins`.
+
+### Claude Code
+
+```sh
+claude plugin marketplace add "$PWD"
+claude plugin install takumi@takumi-plugins
+```
+
+Run `claude mcp list` in your project to check the connection. To uninstall, run `claude plugin uninstall takumi@takumi-plugins`.
+
+### Cursor
+
+Copy `plugins/takumi` into `~/.cursor/plugins/local/takumi`, including the hidden `.cursor-plugin` directory. Restart Cursor and check the MCP server list. Remove the copy to uninstall. If local plugins are disabled, merge the `takumi` entry from [mcp.json](../../plugins/takumi/mcp.json) into `mcpServers` in the project's `.cursor/mcp.json`.
+
+### Check the workspace
+
+Open a trusted checkout and ask the client to call `takumi_status`. Check the workspace name before running a build or test. Commands and hooks in package manifests run with your permissions. Keep the source checkout available for local marketplace updates.
+
 ## MCP server
 
 Start `takumi mcp serve` in the workspace root. It communicates over standard input and output. For clients that read `.mcp.json`, put this file in the project root.
