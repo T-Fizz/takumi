@@ -84,6 +84,8 @@ Add this entry under `phases` to print the path to your roadmap with `takumi roa
 
 Start [Takumi’s MCP server](docs/user/ai-skills.md#mcp-server) with `takumi mcp serve`. The `mcp` block exposes `takumi_roadmap` to connected clients. Commands run with your permissions. To share the file contents without running a command, use an [MCP resource](docs/user/ai-skills.md#custom-tools-and-resources).
 
+[![Takumi MCP server on Glama](https://glama.ai/mcp/servers/T-Fizz/takumi/badges/score.svg)](https://glama.ai/mcp/servers/T-Fizz/takumi)
+
 ## Work with multiple packages
 
 List dependencies in each package's `takumi-pkg.yaml`. Takumi builds dependencies first, can run independent packages in parallel, and reuses cached results when inputs match.
