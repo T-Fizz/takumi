@@ -136,6 +136,7 @@ def sync(folder,pages):
 
 def landing():
     readme=(ROOT/"README.md").read_text()
+    intro = readme.splitlines()[2].strip("*").replace("`", "")
     install,=re.findall(r"^brew install [^\n]+",readme,re.M)[:1]
     commands=re.search(r"\x60\x60\x60sh\n(git clone[^\x60]+)\x60\x60\x60",readme)[1].strip()
     output=re.search(r"\x60\x60\x60text\n([^\x60]+)\x60\x60\x60",readme)[1].strip()
@@ -147,7 +148,7 @@ def landing():
 <meta property="og:title" content="Takumi · Install once, configure each repo">
 <meta property="og:type" content="website">
 <meta property="og:url" content="{REPO}">
-<meta property="og:description" content="{escape(readme.splitlines()[2].replace(chr(96),""))}">
+<meta property="og:description" content="{escape(intro)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta property="og:image" content="https://opengraph.githubassets.com/1/T-Fizz/takumi">
 <style>
