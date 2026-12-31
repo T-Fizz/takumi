@@ -71,7 +71,7 @@ func runMCPServe(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("reading --agent: %w", err)
 	}
-	s, err := takumimcp.NewWorkspaceServer(agent)
+	s, err := takumimcp.NewWorkspaceServerWithVersion(agent, version)
 	if err != nil {
 		return err
 	}

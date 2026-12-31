@@ -20,18 +20,19 @@ var mcpName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,57}$`)
 func NewServer() *server.MCPServer {
 	s, err := NewWorkspaceServer("")
 	if err != nil {
-		return emptyServer()
+		return server.NewMCPServer("takumi", "dev")
 	}
 	return s
-}
-
-func emptyServer() *server.MCPServer {
-	return server.NewMCPServer("takumi", "0.1.0")
 }
 
 // NewWorkspaceServer registers only the capabilities allowed for this
 // process. A client cannot select a different profile through a tool call.
 func NewWorkspaceServer(agent string) (*server.MCPServer, error) {
+	return NewWorkspaceServerWithVersion(agent, "dev")
+}
+
+// NewWorkspaceServerWithVersion reports the CLI build version during initialization.
+func NewWorkspaceServerWithVersion(agent, version string) (*server.MCPServer, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return nil, err
@@ -40,7 +41,7 @@ func NewWorkspaceServer(agent string) (*server.MCPServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := emptyServer()
+	s := server.NewMCPServer("takumi", version)
 	if ws == nil {
 		if agent != "" {
 			return nil, fmt.Errorf("MCP profile %q requires a workspace", agent)
