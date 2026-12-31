@@ -1,4 +1,4 @@
-"""Install the stable main release for Glama or test a local Linux archive in CI."""
+"""Install the stable main release for Glama or check a local binary or Linux archive in CI."""
 import argparse
 import hashlib
 import io
@@ -85,6 +85,10 @@ def install(data, directory, version=None):
         with binary.open("xb") as output:
             output.write(archive.extractfile(member).read())
     binary.chmod(0o755)
+    check_binary(binary, version)
+
+
+def check_binary(binary, version=None):
     actual = subprocess.check_output([binary.resolve(), "--version"], text=True, timeout=10).strip()
     match = re.fullmatch(r"takumi version (\S+)", actual)
     if not match or (version and match[1] != version):
@@ -105,9 +109,13 @@ def install_stable(arch):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--binary", type=Path, metavar="EXECUTABLE")
     mode.add_argument("--check", type=Path, metavar="ARCHIVE")
     mode.add_argument("--install", action="store_true")
     args = parser.parse_args()
+    if args.binary:
+        check_binary(args.binary)
+        return
     if args.check:
         with tempfile.TemporaryDirectory() as tmp:
             install(args.check.read_bytes(), Path(tmp))

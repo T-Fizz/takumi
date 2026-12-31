@@ -32,7 +32,7 @@ python3 scripts/archives.py dist
 
 `make test-all` builds a temporary workspace, runs the CLI, checks its output with Promptfoo and exercises the [benchmark harness](benchmarks.md) offline. The MCP scenarios use temporary projects and JSON-RPC requests. These checks require no model credentials.
 
-CI runs the race detector on Linux, tests the installer on macOS and checks initialization, validation, the graph and dry runs on Windows. The shell workflows and Unix permission tests need a Unix host.
+CI runs the race detector on Linux and tests the installer on macOS. The macOS and Windows jobs exercise initialization, validation, the graph and dry runs. They also start the MCP server, compare its version with the CLI, check tool discovery and test that invalid requests cannot run commands. The shell workflows and Unix permission tests need a Unix host.
 
 ## Add a Promptfoo assertion
 
