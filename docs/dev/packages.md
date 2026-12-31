@@ -134,6 +134,7 @@ Package mcp serves workspace tools and resources over the Model Context
 Protocol.
 func NewServer() *server.MCPServer
 func NewWorkspaceServer(agent string) (*server.MCPServer, error)
+func NewWorkspaceServerWithVersion(agent, version string) (*server.MCPServer, error)
 func ReadResource(ws *workspace.Info, name string) (text string, err error)
 func ValidateConfig(ws *workspace.Info) error
 ```
