@@ -1,4 +1,4 @@
-"""Install the stable main release for Glama or test a local Linux archive in CI."""
+"""Install the stable main release for Glama or check a local binary or Linux archive in CI."""
 import argparse
 import hashlib
 import io
@@ -42,7 +42,7 @@ def stable_asset(arch):
     return version, url, matches[0]["digest"]
 
 
-def check_tools(binary):
+def check_tools(binary, version):
     messages = [
         {"id": 1, "method": "initialize", "params": {
             "protocolVersion": "2024-11-05", "capabilities": {},
@@ -61,6 +61,9 @@ def check_tools(binary):
     for request_id in (1, 2):
         if "result" not in replies.get(request_id, {}):
             raise ValueError(f"Failed MCP request {request_id}: {replies.get(request_id)}")
+    info = replies[1]["result"].get("serverInfo", {})
+    if info.get("name") != "takumi" or info.get("version") != version:
+        raise ValueError(f"Expected MCP server takumi {version}, got {info}")
     if "tools" not in replies[1]["result"]["capabilities"]:
         raise ValueError("MCP server did not advertise tools")
     tools = replies[2]["result"]["tools"]
@@ -82,12 +85,16 @@ def install(data, directory, version=None):
         with binary.open("xb") as output:
             output.write(archive.extractfile(member).read())
     binary.chmod(0o755)
-    if version:
-        actual = subprocess.check_output([binary.resolve(), "--version"], text=True, timeout=10)
-        if actual.strip() != f"takumi version {version}":
-            raise ValueError(f"Expected {version}, got {actual.strip()}")
-        print(actual.strip())
-    check_tools(binary)
+    check_binary(binary, version)
+
+
+def check_binary(binary, version=None):
+    actual = subprocess.check_output([binary.resolve(), "--version"], text=True, timeout=10).strip()
+    match = re.fullmatch(r"takumi version (\S+)", actual)
+    if not match or (version and match[1] != version):
+        raise ValueError(f"Unexpected CLI version: {actual!r} (expected {version or 'a build version'})")
+    print(actual)
+    check_tools(binary, match[1])
 
 
 def install_stable(arch):
@@ -102,9 +109,13 @@ def install_stable(arch):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--binary", type=Path, metavar="EXECUTABLE")
     mode.add_argument("--check", type=Path, metavar="ARCHIVE")
     mode.add_argument("--install", action="store_true")
     args = parser.parse_args()
+    if args.binary:
+        check_binary(args.binary)
+        return
     if args.check:
         with tempfile.TemporaryDirectory() as tmp:
             install(args.check.read_bytes(), Path(tmp))

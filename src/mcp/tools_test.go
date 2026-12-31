@@ -564,6 +564,9 @@ func TestToolDefinitions(t *testing.T) {
 		require.True(t, ok, "unexpected or duplicate tool %q", tool.Name)
 		delete(readOnly, tool.Name)
 		assert.NotEmpty(t, tool.Description, tool.Name)
+		if tool.Name == "takumi_build" || tool.Name == "takumi_test" {
+			assert.Equal(t, false, tool.InputSchema.AdditionalProperties, tool.Name)
+		}
 		hints := tool.Annotations
 		assert.Equal(t, new(inspect), hints.ReadOnlyHint, tool.Name)
 		assert.Equal(t, new(!inspect), hints.DestructiveHint, tool.Name)
