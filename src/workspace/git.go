@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"errors"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,9 @@ import (
 // ChangedFiles returns files changed since the given git ref.
 // Falls back to working tree diff if the ref comparison fails.
 func ChangedFiles(wsRoot, since string) ([]string, error) {
+	if strings.HasPrefix(since, "-") {
+		return nil, errors.New("expected a Git ref, got an option")
+	}
 	cmd := exec.Command("git", "diff", "--name-only", since)
 	cmd.Dir = wsRoot
 	out, err := cmd.Output()

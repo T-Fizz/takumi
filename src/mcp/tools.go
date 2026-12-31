@@ -30,35 +30,44 @@ func builtinTools() []server.ServerTool {
 	}
 }
 
-var statusTool = gomcp.NewTool("takumi_status",
-	gomcp.WithDescription("Get workspace health dashboard: packages, sources, environments, recent builds, and AI agent configuration."),
+func localInspection(tool *gomcp.Tool) {
+	tool.Annotations = gomcp.ToolAnnotation{
+		ReadOnlyHint:    new(true),
+		DestructiveHint: new(false),
+		IdempotentHint:  new(true),
+		OpenWorldHint:   new(false),
+	}
+}
+
+var statusTool = gomcp.NewTool("takumi_status", localInspection,
+	gomcp.WithDescription("Inspect the current workspace before choosing packages or phases. Lists packages, pipelines, source directories and recent runs without executing commands or changing files."),
 )
 
 var buildTool = gomcp.NewTool("takumi_build",
-	gomcp.WithDescription("Run build phase for packages in dependency order. Returns a summary with log file paths for detailed output."),
+	gomcp.WithDescription("Run the repository's build commands in dependency order. Commands can modify files. Returns package results and log paths for failures. Use takumi_affected to preview the scope of an affected build."),
 	gomcp.WithString("packages", gomcp.Description("Comma-separated package names to build. Omit to build all packages.")),
-	gomcp.WithBoolean("affected", gomcp.Description("Only build packages affected by git changes since HEAD.")),
+	gomcp.WithBoolean("affected", gomcp.Description("Build changed packages and their dependents since HEAD. Overrides packages.")),
 	gomcp.WithBoolean("no_cache", gomcp.Description("Skip cache and force rebuild.")),
 )
 
 var testTool = gomcp.NewTool("takumi_test",
-	gomcp.WithDescription("Run test phase for packages in dependency order. Returns a summary with log file paths for detailed output."),
+	gomcp.WithDescription("Run the repository's test commands in dependency order to verify changes. Commands can modify files. Returns package results and log paths for failures. Use takumi_validate for configuration checks alone."),
 	gomcp.WithString("packages", gomcp.Description("Comma-separated package names to test. Omit to test all packages.")),
-	gomcp.WithBoolean("affected", gomcp.Description("Only test packages affected by git changes since HEAD.")),
+	gomcp.WithBoolean("affected", gomcp.Description("Test changed packages and their dependents since HEAD. Overrides packages.")),
 	gomcp.WithBoolean("no_cache", gomcp.Description("Skip cache and force re-run.")),
 )
 
-var affectedTool = gomcp.NewTool("takumi_affected",
-	gomcp.WithDescription("List packages affected by git changes, including transitive downstream dependents."),
-	gomcp.WithString("since", gomcp.Description("Git ref to compare against. Defaults to HEAD.")),
+var affectedTool = gomcp.NewTool("takumi_affected", localInspection,
+	gomcp.WithDescription("Preview which packages to build or test. Reads the local Git diff and lists directly changed packages and their transitive dependents without modifying files or running phases."),
+	gomcp.WithString("since", gomcp.Description("Git ref to compare against the working tree. Defaults to HEAD.")),
 )
 
-var validateTool = gomcp.NewTool("takumi_validate",
-	gomcp.WithDescription("Validate all workspace and package configurations. Checks syntax, dependency resolution, version sets, and cycle detection."),
+var validateTool = gomcp.NewTool("takumi_validate", localInspection,
+	gomcp.WithDescription("Check configuration before building or testing. Reports manifest errors, missing dependencies, version set issues and cycles without changing files or running phases."),
 )
 
-var graphTool = gomcp.NewTool("takumi_graph",
-	gomcp.WithDescription("Show the package dependency graph with topological level ordering."),
+var graphTool = gomcp.NewTool("takumi_graph", localInspection,
+	gomcp.WithDescription("Inspect build order without running phases or changing files. Groups workspace packages by dependency level, starting with packages that have no dependencies. Use takumi_affected to focus on Git changes."),
 )
 
 func handleStatus(ctx context.Context, request gomcp.CallToolRequest) (*gomcp.CallToolResult, error) {

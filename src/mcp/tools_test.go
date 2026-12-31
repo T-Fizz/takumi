@@ -551,22 +551,33 @@ func TestHandleStatus_WithSources(t *testing.T) {
 }
 
 func TestToolDefinitions(t *testing.T) {
-	tools := []struct {
-		tool gomcp.Tool
-		name string
-	}{
-		{statusTool, "takumi_status"},
-		{buildTool, "takumi_build"},
-		{testTool, "takumi_test"},
-		{affectedTool, "takumi_affected"},
-		{validateTool, "takumi_validate"},
-		{graphTool, "takumi_graph"},
+	t.Chdir(t.TempDir())
+	listing := rpc(t, NewServer(), "tools/list", nil)
+	require.Nil(t, listing.Error)
+	readOnly := map[string]bool{
+		"takumi_status": true, "takumi_graph": true,
+		"takumi_affected": true, "takumi_validate": true,
+		"takumi_build": false, "takumi_test": false,
 	}
+	for _, tool := range listing.Result.Tools {
+		inspect, ok := readOnly[tool.Name]
+		require.True(t, ok, "unexpected or duplicate tool %q", tool.Name)
+		delete(readOnly, tool.Name)
+		assert.NotEmpty(t, tool.Description, tool.Name)
+		hints := tool.Annotations
+		assert.Equal(t, new(inspect), hints.ReadOnlyHint, tool.Name)
+		assert.Equal(t, new(!inspect), hints.DestructiveHint, tool.Name)
+		assert.Equal(t, new(inspect), hints.IdempotentHint, tool.Name)
+		assert.Equal(t, new(!inspect), hints.OpenWorldHint, tool.Name)
+	}
+	assert.Empty(t, readOnly, "missing tools")
+}
 
-	for _, tt := range tools {
-		assert.Equal(t, tt.name, tt.tool.Name, "tool name mismatch")
-		assert.NotEmpty(t, tt.tool.Description, "tool %s should have description", tt.name)
-	}
+func TestAffectedRejectsGitOptions(t *testing.T) {
+	setupGitWorkspace(t)
+	message, failed := toolCall(t, NewServer(), "takumi_affected", map[string]any{"since": "--stat"})
+	require.True(t, failed)
+	require.Contains(t, message, "Git ref")
 }
 
 func TestHandleValidate_UnresolvedDeps(t *testing.T) {

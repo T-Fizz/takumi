@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	gomcp "github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
 )
 
@@ -38,12 +39,14 @@ phases:
 	require.Nil(t, s.GetTool("takumi_deploy"))
 	listing := rpc(t, s, "tools/list", map[string]any{})
 	require.Nil(t, listing.Error)
-	hints := make(map[string]*bool)
+	hints := make(map[string]gomcp.ToolAnnotation)
 	for _, tool := range listing.Result.Tools {
-		hints[tool.Name] = tool.Annotations.ReadOnlyHint
+		hints[tool.Name] = tool.Annotations
 	}
-	require.Equal(t, new(true), hints["takumi_roadmap"])
-	require.Equal(t, new(false), hints["takumi_test_subscriptions"])
+	require.Equal(t, new(true), hints["takumi_roadmap"].ReadOnlyHint)
+	require.Equal(t, new(false), hints["takumi_roadmap"].DestructiveHint)
+	require.Equal(t, new(false), hints["takumi_test_subscriptions"].ReadOnlyHint)
+	require.Equal(t, new(true), hints["takumi_test_subscriptions"].DestructiveHint)
 
 	for range 2 {
 		text, failed := toolCall(t, s, "takumi_roadmap", nil)

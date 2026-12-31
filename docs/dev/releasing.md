@@ -55,8 +55,14 @@ The formula's `head` block tracks the protected `dev` branch. Merging a PR there
 
 CI runs the packaged Linux executable in an empty directory and checks that MCP lists all six built-in tools. This check runs before publication and needs no credentials.
 
-Once this script ships on `main`, use `python3 scripts/glama.py --install` as the build step in [Glama's Dockerfile settings](https://glama.ai/mcp/servers/T-Fizz/takumi/admin/dockerfile). Set the three CMD arguments to `./takumi`, `mcp` and `serve`. No environment variables are required.
+In [Glama’s Dockerfile settings](https://glama.ai/mcp/servers/T-Fizz/takumi/admin/dockerfile), select Python 3.12 and replace the pinned download command with one build step.
 
-The installer checks that the latest stable GitHub release points to the current tip of `main`. It verifies the Linux asset digest, CLI version and tool definitions. If a newer main commit has landed, wait for its stable release before retrying. A push to `dev` should never trigger publication.
+```sh
+python scripts/glama.py --install
+```
 
-After a successful Glama build, check the release version and [public tool list](https://glama.ai/mcp/servers/T-Fizz/takumi/schema). Review the tool ratings under Admin → TDQS. If automatic publication is unavailable, use [Glama's manual release process](https://glama.ai/blog/2026-03-15-how-to-make-a-release).
+Enter `./takumi`, `mcp` and `serve` as separate CMD arguments. Glama adds the proxy. No environment variables are required.
+
+The installer checks that the latest stable GitHub release points to the tip of `main`. It verifies the Linux archive checksum, CLI version and tool definitions. If a newer commit has landed on `main`, wait for its stable release before retrying.
+
+Test the build on Glama before enabling automatic publication from GitHub releases under [Releases](https://glama.ai/mcp/servers/T-Fizz/takumi/admin/releases). A push to `dev` does not publish a release. For a failed or missed build, follow [Glama’s manual release process](https://glama.ai/blog/2026-03-15-how-to-make-a-release). Check the published version, [tool list](https://glama.ai/mcp/servers/T-Fizz/takumi/schema) and [quality ratings](https://glama.ai/mcp/servers/T-Fizz/takumi/admin/tdqs).
