@@ -1,5 +1,8 @@
 {
   "private": true,
   "engines": {"node": "24.15.0"},
-  "devDependencies": {"promptfoo": "0.128.0"}
+  "devDependencies": {"promptfoo": "0.128.0"},
+  "overrides": {
+    "promptfoo@0.128.0": {"glob": "15.0.20"}
+  }
 }
