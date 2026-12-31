@@ -44,15 +44,17 @@ var statusTool = gomcp.NewTool("takumi_status", localInspection,
 )
 
 var buildTool = gomcp.NewTool("takumi_build",
+	gomcp.WithSchemaAdditionalProperties(false),
 	gomcp.WithDescription("Run the repository's build commands in dependency order. Commands can modify files. Returns package results and log paths for failures. Use takumi_affected to preview the scope of an affected build."),
-	gomcp.WithString("packages", gomcp.Description("Comma-separated package names to build. Omit to build all packages.")),
+	gomcp.WithString("packages", gomcp.Description("Comma-separated string of package names to build. Omit to build all packages.")),
 	gomcp.WithBoolean("affected", gomcp.Description("Build changed packages and their dependents since HEAD. Overrides packages.")),
 	gomcp.WithBoolean("no_cache", gomcp.Description("Skip cache and force rebuild.")),
 )
 
 var testTool = gomcp.NewTool("takumi_test",
+	gomcp.WithSchemaAdditionalProperties(false),
 	gomcp.WithDescription("Run the repository's test commands in dependency order to verify changes. Commands can modify files. Returns package results and log paths for failures. Use takumi_validate for configuration checks alone."),
-	gomcp.WithString("packages", gomcp.Description("Comma-separated package names to test. Omit to test all packages.")),
+	gomcp.WithString("packages", gomcp.Description("Comma-separated string of package names to test. Omit to test all packages.")),
 	gomcp.WithBoolean("affected", gomcp.Description("Test changed packages and their dependents since HEAD. Overrides packages.")),
 	gomcp.WithBoolean("no_cache", gomcp.Description("Skip cache and force re-run.")),
 )
@@ -171,27 +173,72 @@ func handleTest(ctx context.Context, request gomcp.CallToolRequest) (*gomcp.Call
 	return handlePhase(ctx, request, "test")
 }
 
+type phaseArguments struct {
+	packages []string
+	affected bool
+	noCache  bool
+}
+
+// An omitted package list runs the entire workspace. Never fall back to
+// that scope when a caller supplied an invalid filter.
+func parsePhaseArguments(request gomcp.CallToolRequest, ws *workspace.Info) (phaseArguments, error) {
+	var args phaseArguments
+	raw := request.GetRawArguments()
+	fields, ok := raw.(map[string]any)
+	if raw != nil && !ok {
+		return args, fmt.Errorf("expected an arguments object")
+	}
+	for key, value := range fields {
+		switch key {
+		case "packages":
+			names, ok := value.(string)
+			if !ok {
+				return args, fmt.Errorf("packages must be a comma-separated string")
+			}
+			for name := range strings.SplitSeq(names, ",") {
+				name = strings.TrimSpace(name)
+				if name == "" {
+					return args, fmt.Errorf("packages must contain non-empty names")
+				}
+				args.packages = append(args.packages, name)
+			}
+		case "affected":
+			args.affected, ok = value.(bool)
+			if !ok {
+				return args, fmt.Errorf("affected must be a boolean")
+			}
+		case "no_cache":
+			args.noCache, ok = value.(bool)
+			if !ok {
+				return args, fmt.Errorf("no_cache must be a boolean")
+			}
+		default:
+			return args, fmt.Errorf("unknown argument %q", key)
+		}
+	}
+	if !args.affected {
+		for _, name := range args.packages {
+			if ws.Packages[name] == nil {
+				return args, fmt.Errorf("unknown package %q", name)
+			}
+		}
+	}
+	return args, nil
+}
+
 func handlePhase(_ context.Context, request gomcp.CallToolRequest, phase string) (*gomcp.CallToolResult, error) {
 	ws, err := loadWorkspace()
 	if err != nil {
 		return gomcp.NewToolResultError(err.Error()), nil
 	}
 
-	packagesStr := request.GetString("packages", "")
-	affectedFlag := request.GetBool("affected", false)
-	noCacheFlag := request.GetBool("no_cache", false)
-
-	var packages []string
-	if packagesStr != "" {
-		for _, p := range strings.Split(packagesStr, ",") {
-			p = strings.TrimSpace(p)
-			if p != "" {
-				packages = append(packages, p)
-			}
-		}
+	args, err := parsePhaseArguments(request, ws)
+	if err != nil {
+		return gomcp.NewToolResultError(err.Error()), nil
 	}
 
-	if affectedFlag {
+	packages := args.packages
+	if args.affected {
 		changedFiles, gerr := workspace.ChangedFiles(ws.Root, "HEAD")
 		if gerr != nil {
 			return gomcp.NewToolResultError("failed to determine affected packages: " + gerr.Error()), nil
@@ -218,7 +265,7 @@ func handlePhase(_ context.Context, request gomcp.CallToolRequest, phase string)
 		Phase:    phase,
 		Packages: packages,
 		Parallel: ws.Config.Workspace.Settings.Parallel,
-		NoCache:  noCacheFlag,
+		NoCache:  args.noCache,
 		Quiet:    true,
 	})
 

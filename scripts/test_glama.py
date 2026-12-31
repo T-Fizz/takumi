@@ -50,20 +50,32 @@ class GlamaBuild(unittest.TestCase):
 
 
 class Discovery(unittest.TestCase):
+    def setUp(self):
+        self.tools = [{"name": name, "description": "Example", "inputSchema": {"type": "object"}}
+                      for name in sorted(glama.TOOLS)]
+
+    def check(self, catalog, version="1.2.3"):
+        info = {"name": "takumi", "version": version}
+        replies = [
+            {"id": 1, "result": {"serverInfo": info, "capabilities": {"tools": {}}}},
+            {"id": 2, "result": {"tools": catalog}},
+        ]
+        output = "\n".join(map(json.dumps, replies))
+        with patch("subprocess.check_output", return_value=output):
+            glama.check_tools(Path("takumi"), "1.2.3")
+
+    def test_server_version_matches_cli(self):
+        self.check(self.tools)
+        with self.assertRaisesRegex(ValueError, "Expected MCP server"):
+            self.check(self.tools, version="0.1.0")
+
     def test_reject_partial_or_invalid_catalog(self):
-        tools = [{"name": name, "description": "Example", "inputSchema": {"type": "object"}}
-                 for name in sorted(glama.TOOLS)]
+        tools = self.tools
         for case, catalog in [
             ("missing", tools[:-1]),
             ("duplicate", tools + tools[:1]),
             ("empty description", [dict(tools[0], description=" ")] + tools[1:]),
             ("wrong schema", [dict(tools[0], inputSchema={"type": "string"})] + tools[1:]),
         ]:
-            replies = [
-                {"id": 1, "result": {"capabilities": {"tools": {}}}},
-                {"id": 2, "result": {"tools": catalog}},
-            ]
-            output = "\n".join(map(json.dumps, replies))
-            with self.subTest(case=case), patch("subprocess.check_output", return_value=output):
-                with self.assertRaises(ValueError):
-                    glama.check_tools(Path("takumi"))
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, "tools:|definition"):
+                self.check(catalog)
