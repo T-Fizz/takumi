@@ -33,7 +33,9 @@ Start `takumi mcp serve` in the workspace root. It communicates over standard in
 }
 ```
 
-The built-in tools are `takumi_status`, `takumi_build`, `takumi_test`, `takumi_affected`, `takumi_validate` and `takumi_graph`. Build and test return summaries and paths to logs under `.takumi/logs/`. Status lists pipelines. Run summaries live in `.takumi/runs/`.
+Use `takumi_status` for a workspace overview, `takumi_graph` for build order, `takumi_affected` for the impact of local changes and `takumi_validate` for configuration errors. These four tools are read-only.
+
+`takumi_build` and `takumi_test` run commands from the repository with your permissions. They can change files. Check failed package logs under `.takumi/logs/` and run summaries under `.takumi/runs/`.
 
 ### Custom tools and resources
 
