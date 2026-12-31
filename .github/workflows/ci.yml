@@ -82,6 +82,8 @@ jobs:
           version: v2.15.4
           args: release --snapshot --clean --skip=publish
       - run: python3 scripts/archives.py dist
+      - name: Verify MCP discovery in the packaged Linux binary
+        run: python3 scripts/glama.py --check dist/takumi_*_linux_amd64.tar.gz
   native:
     strategy:
       fail-fast: false

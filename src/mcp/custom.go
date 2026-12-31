@@ -43,6 +43,7 @@ func workspaceTools(ws *workspace.Info) ([]server.ServerTool, error) {
 			tool := gomcp.NewTool(name,
 				gomcp.WithDescription(strings.TrimSpace(cfg.MCP.Description)),
 				gomcp.WithReadOnlyHintAnnotation(cfg.MCP.ReadOnly),
+				gomcp.WithDestructiveHintAnnotation(!cfg.MCP.ReadOnly),
 				gomcp.WithBoolean("no_cache", gomcp.Description("Run even if the phase is cached.")),
 			)
 			tools = append(tools, server.ServerTool{
