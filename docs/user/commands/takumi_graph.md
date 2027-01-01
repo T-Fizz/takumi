@@ -4,7 +4,7 @@ Print the dependency graph
 
 ### Synopsis
 
-Display the package dependency graph as an ASCII tree with parallel level annotations.
+Show packages grouped by build level. Use --json for declared dependencies or --phases to inspect commands.
 
 ```
 takumi graph [flags]
@@ -14,6 +14,7 @@ takumi graph [flags]
 
 ```
   -h, --help     help for graph
+      --json     Print build levels and declared dependencies as JSON
       --phases   Show phase commands for each package
 ```
 

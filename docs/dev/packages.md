@@ -83,7 +83,7 @@ type WorkspaceSettings struct{ ... }
 
 ## executor
 
-**Files:** executor.go, plan.go, summary.go
+**Files:** environment.go, executor.go, plan.go, summary.go
 
 ```
 Package executor runs build phases for packages in dependency order, with
@@ -94,6 +94,8 @@ func RecordMetrics(wsRoot string, results []Result) error
 func SummaryPath(wsRoot, runID string) string
 func WriteRunSummary(wsRoot string, summary RunSummary) (err error)
 type CacheStatus struct{ ... }
+type Environment struct{ ... }
+    func InspectEnvironment(ws *workspace.Info, name string) (*Environment, error)
 type MetricsEntry struct{ ... }
 type MetricsFile struct{ ... }
 type PhasePlan struct{ ... }
@@ -127,7 +129,7 @@ type Level struct{ ... }
 
 ## mcp
 
-**Files:** custom.go, profiles.go, resources.go, server.go, tools.go
+**Files:** custom.go, environment.go, profiles.go, resources.go, server.go, tools.go
 
 ```
 Package mcp serves workspace tools and resources over the Model Context
@@ -170,7 +172,7 @@ func Warn(msg string) string
 
 ## workspace
 
-**Files:** git.go, workspace.go
+**Files:** git.go, reports.go, workspace.go
 
 ```
 Package workspace handles workspace detection and package discovery.
@@ -179,6 +181,8 @@ func ChangedFiles(wsRoot, since string) ([]string, error)
 func Detect(startDir string) string
 func MapFilesToPackages(ws *Info, files []string) map[string]bool
 type DiscoveredPkg struct{ ... }
+type GraphReport struct{ ... }
+type Impact struct{ ... }
 type Info struct{ ... }
     func Load(startDir string) (*Info, error)
 type ScanError struct{ ... }

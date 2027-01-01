@@ -1,15 +1,13 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/tfitz/takumi/src/executor"
 	"github.com/tfitz/takumi/src/ui"
-	"github.com/tfitz/takumi/src/workspace"
 )
 
 func init() {
@@ -50,6 +48,10 @@ func runEnvSetup(cmd *cobra.Command, args []string) error {
 	fmt.Println(ui.SectionHeader.Render("Setting up environments"))
 	fmt.Println()
 
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	var setupCount int
 	for name, pkg := range ws.Packages {
 		if len(args) > 0 && !contains(args, name) {
@@ -59,23 +61,16 @@ func runEnvSetup(cmd *cobra.Command, args []string) error {
 			continue
 		}
 
-		envDir := filepath.Join(ws.Root, workspace.MarkerDir, "envs", name)
-
+		env, err := executor.InspectEnvironment(ws, name)
+		if err != nil {
+			return err
+		}
 		fmt.Println(ui.StepInfo("Setting up " + ui.Bold.Render(name)))
-
-		for _, cmdStr := range pkg.Config.Runtime.Setup {
-			// Substitute {{env_dir}} with absolute path
-			expanded := strings.ReplaceAll(cmdStr, "{{env_dir}}", envDir)
-
-			fmt.Println("    " + ui.Muted.Render("$ "+expanded))
-
-			c := exec.Command("sh", "-c", expanded)
-			c.Dir = pkg.Dir
-			c.Stdout = os.Stdout
-			c.Stderr = os.Stderr
-			if err := c.Run(); err != nil {
-				return fmt.Errorf("env setup for %s failed: %w", name, err)
-			}
+		for _, command := range env.Commands {
+			fmt.Println("    " + ui.Muted.Render("$ "+command))
+		}
+		if err := env.Setup(ctx, os.Stdout, os.Stderr); err != nil {
+			return err
 		}
 		fmt.Println(ui.StepDone("Environment ready for " + ui.Bold.Render(name)))
 		setupCount++
@@ -96,22 +91,20 @@ func runEnvClean(cmd *cobra.Command, args []string) error {
 	fmt.Println(ui.SectionHeader.Render("Cleaning environments"))
 	fmt.Println()
 
-	envsDir := filepath.Join(ws.Root, workspace.MarkerDir, "envs")
 	var cleanCount int
-
 	for name := range ws.Packages {
 		if len(args) > 0 && !contains(args, name) {
 			continue
 		}
-
-		envDir := filepath.Join(envsDir, name)
-		if _, err := os.Stat(envDir); os.IsNotExist(err) {
+		env, err := executor.InspectEnvironment(ws, name)
+		if err != nil {
+			return err
+		}
+		if !env.Exists() {
 			continue
 		}
-
-		if err := os.RemoveAll(envDir); err != nil {
-			fmt.Fprintln(os.Stderr, ui.Cross("Failed to clean "+name+": "+err.Error()))
-			continue
+		if err := env.Clean(); err != nil {
+			return fmt.Errorf("cleaning %s: %w", name, err)
 		}
 		fmt.Println(ui.StepDone("Cleaned " + ui.Bold.Render(name)))
 		cleanCount++
@@ -132,7 +125,6 @@ func runEnvList(cmd *cobra.Command, args []string) error {
 	fmt.Println(ui.SectionHeader.Render("Environment Status"))
 	fmt.Println()
 
-	envsDir := filepath.Join(ws.Root, workspace.MarkerDir, "envs")
 	var hasRuntime bool
 
 	for name, pkg := range ws.Packages {
@@ -141,11 +133,14 @@ func runEnvList(cmd *cobra.Command, args []string) error {
 		}
 		hasRuntime = true
 
-		envDir := filepath.Join(envsDir, name)
-		if _, err := os.Stat(envDir); os.IsNotExist(err) {
+		env, err := executor.InspectEnvironment(ws, name)
+		if err != nil {
+			return err
+		}
+		if !env.Exists() {
 			fmt.Println("  " + ui.Cross(ui.Bold.Render(name)+" "+ui.Error.Render("not set up")))
 		} else {
-			fmt.Println("  " + ui.Check(ui.Bold.Render(name)+" "+ui.Success.Render("ready")+" "+ui.Muted.Render(envDir)))
+			fmt.Println("  " + ui.Check(ui.Bold.Render(name)+" "+ui.Success.Render("ready")+" "+ui.Muted.Render(env.Dir)))
 		}
 	}
 

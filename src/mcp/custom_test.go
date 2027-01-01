@@ -35,7 +35,7 @@ phases:
 	writeFixture(t, "takumi-pkg.yaml", customPackage)
 	s, err := NewWorkspaceServer("")
 	require.NoError(t, err)
-	require.Len(t, s.ListTools(), 9)
+	require.Len(t, s.ListTools(), 11)
 	require.Nil(t, s.GetTool("takumi_deploy"))
 	listing := rpc(t, s, "tools/list", map[string]any{})
 	require.Nil(t, listing.Error)

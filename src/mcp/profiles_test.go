@@ -35,7 +35,7 @@ func TestProfileEnforcesToolsAndResources(t *testing.T) {
 	text, failed := toolCall(t, reader, "takumi_roadmap", nil)
 	require.False(t, failed)
 	require.Contains(t, text, "ROADMAP.md")
-	for _, name := range []string{"takumi_test", "takumi_build", "takumi_test_subscriptions"} {
+	for _, name := range []string{"takumi_test", "takumi_build", "takumi_test_subscriptions", "takumi_env_setup", "takumi_env_clean"} {
 		r := rpc(t, reader, "tools/call", map[string]any{"name": name, "arguments": map[string]any{"agent": "runner"}})
 		require.NotNil(t, r.Error, name)
 	}

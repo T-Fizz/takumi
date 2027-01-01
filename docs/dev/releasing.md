@@ -53,7 +53,7 @@ The formula's `head` block tracks the protected `dev` branch. Merging a PR there
 
 ## Glama
 
-CI runs the packaged Linux executable in an empty directory and checks that MCP lists all six built-in tools. This check runs before publication and needs no credentials.
+CI runs the packaged Linux executable in an empty directory and checks that MCP lists all eight built-in tools. This check runs before publication and needs no credentials.
 
 In [Glama’s Dockerfile settings](https://glama.ai/mcp/servers/T-Fizz/takumi/admin/dockerfile), select Python 3.12 and replace the pinned download command with one build step.
 

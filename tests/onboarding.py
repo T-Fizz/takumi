@@ -125,6 +125,29 @@ esac
     assert not status.get("isError") and home.name in str(status["content"]), status
     print("Instruction setup, mock registration and MCP stdio passed")
 
+    (home / "takumi-pkg.yaml").write_text("""package: {name: app, version: 1.0.0}
+runtime:
+  setup:
+    - mkdir -p "{{env_dir}}"
+    - echo installation-output && touch "{{env_dir}}/ready"
+""")
+    def environment_call(tool, confirm):
+        args = {"package": "app", "confirm": confirm}
+        result = mcp_session([("env", "tools/call", {"name": tool, "arguments": args})])["env"]["result"]
+        assert not result.get("isError"), result
+        return result["content"][0]["text"]
+
+    marker = home / ".takumi/envs/app/ready"
+    assert "mkdir" in environment_call("takumi_env_setup", False)
+    assert not marker.exists()
+    assert "Completed 2" in environment_call("takumi_env_setup", True)
+    assert marker.is_file()
+    assert str(marker.parent) in environment_call("takumi_env_clean", False)
+    assert marker.is_file()
+    assert "Removed" in environment_call("takumi_env_clean", True)
+    assert not marker.parent.exists()
+    print("MCP setup and cleanup passed in a workspace with spaces")
+
     (home / "ROADMAP.md").write_text("Current priorities\n")
     (home / "takumi.yaml").write_text("""workspace:
   name: app

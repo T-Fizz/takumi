@@ -16,6 +16,7 @@ REPO = "T-Fizz/takumi"
 TOOLS = {
     "takumi_status", "takumi_graph", "takumi_validate",
     "takumi_affected", "takumi_build", "takumi_test",
+    "takumi_env_setup", "takumi_env_clean",
 }
 
 

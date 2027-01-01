@@ -4,8 +4,8 @@ List packages affected by recent changes
 
 ### Synopsis
 
-Determine which packages have been affected by file changes since a given
-git ref. Includes downstream dependents.
+Compare tracked files with a Git ref (default HEAD). Includes staged edits
+and downstream dependents. Untracked files are excluded.
 
 ```
 takumi affected [flags]
@@ -15,6 +15,7 @@ takumi affected [flags]
 
 ```
   -h, --help           help for affected
+      --json           Print changed file count, direct packages and downstream dependents as JSON
       --since string   Git ref to compare against (e.g., main, HEAD~3)
 ```
 

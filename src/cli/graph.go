@@ -1,39 +1,45 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
-	"github.com/tfitz/takumi/src/graph"
 	"github.com/tfitz/takumi/src/ui"
-	"github.com/tfitz/takumi/src/workspace"
 )
 
 var graphPhases bool
 
 func init() {
 	graphCmd.Flags().BoolVar(&graphPhases, "phases", false, "Show phase commands for each package")
+	graphCmd.Flags().Bool("json", false, "Print build levels and declared dependencies as JSON")
+	graphCmd.MarkFlagsMutuallyExclusive("json", "phases")
 	rootCmd.AddCommand(graphCmd)
 }
 
 var graphCmd = &cobra.Command{
 	Use:   "graph",
 	Short: "Print the dependency graph",
-	Long:  `Display the package dependency graph as an ASCII tree with parallel level annotations.`,
+	Long:  `Show packages grouped by build level. Use --json for declared dependencies or --phases to inspect commands.`,
 	RunE:  runGraph,
 }
 
 func runGraph(cmd *cobra.Command, args []string) error {
 	ws := requireWorkspace()
-	g := buildGraph(ws)
-
-	levels, err := g.Sort()
+	asJSON, err := cmd.Flags().GetBool("json")
 	if err != nil {
 		return err
 	}
-
+	report, err := ws.DependencyGraph()
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(report)
+	}
+	levels := report.Levels
 	if len(levels) == 0 {
 		fmt.Println(ui.Warn("No packages found in workspace"))
 		return nil
@@ -43,27 +49,25 @@ func runGraph(cmd *cobra.Command, args []string) error {
 	fmt.Println(ui.SectionHeader.Render("Dependency Graph"))
 	fmt.Println()
 
-	for _, level := range levels {
-		sort.Strings(level.Packages)
-		label := ui.Muted.Render(fmt.Sprintf("Level %d", level.Index))
-		if level.Index == 0 {
+	for index, level := range levels {
+		label := ui.Muted.Render(fmt.Sprintf("Level %d", index))
+		if index == 0 {
 			label += ui.Muted.Render(" (no deps)")
 		}
 		fmt.Printf("  %s\n", label)
 
-		for _, pkg := range level.Packages {
-			deps := g.DepsOf(pkg)
+		for _, pkg := range level {
+			deps := report.Dependencies[pkg]
 			line := "    " + ui.Bold.Render(pkg)
 			if len(deps) > 0 {
 				// Only show in-graph deps
 				var inGraph []string
 				for _, d := range deps {
-					if g.DepsOf(d) != nil || contains(g.Nodes(), d) {
+					if ws.Packages[d] != nil {
 						inGraph = append(inGraph, d)
 					}
 				}
 				if len(inGraph) > 0 {
-					sort.Strings(inGraph)
 					line += ui.Muted.Render(" ← " + strings.Join(inGraph, ", "))
 				}
 			}
@@ -91,21 +95,12 @@ func runGraph(cmd *cobra.Command, args []string) error {
 
 	fmt.Println(ui.Divider())
 	fmt.Printf("%s in %s\n",
-		ui.FormatCount(len(g.Nodes()), "package", "packages"),
+		ui.FormatCount(len(ws.Packages), "package", "packages"),
 		ui.FormatCount(len(levels), "level", "levels"),
 	)
 	fmt.Println()
 
 	return nil
-}
-
-// buildGraph constructs a graph.Graph from workspace packages.
-func buildGraph(ws *workspace.Info) *graph.Graph {
-	g := graph.New()
-	for name, pkg := range ws.Packages {
-		g.AddNode(name, pkg.Config.Dependencies)
-	}
-	return g
 }
 
 func contains(list []string, item string) bool {

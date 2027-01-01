@@ -37,6 +37,25 @@ Use `takumi_status` for a workspace overview, `takumi_graph` for build order, `t
 
 `takumi_build` and `takumi_test` run commands from the repository with your permissions. They can change files. Check failed package logs under `.takumi/logs/` and run summaries under `.takumi/runs/`.
 
+### Install dependencies and clean up
+
+Find a package in `takumi_status`. For a package named `api`, call `takumi_env_setup` with `{"package":"api"}` to preview its [runtime setup commands](configuration.md). Review the commands before sending `{"package":"api","confirm":true}`. They run through `sh` with your permissions and can download dependencies or change files. Takumi stops at the first failure. Run `takumi env setup api` locally to see installer output.
+
+Call `takumi_env_clean` with `{"package":"api"}` to preview the directory. Add `"confirm":true` to remove `.takumi/envs/api/` and everything in it. Both tools take one package per call. Use an [agent profile](#agent-profiles) to restrict access.
+
+### Read results from scripts
+
+`takumi_graph` and `takumi_affected` return text and MCP `structuredContent`. The same data is available from the CLI.
+
+- `takumi graph --json` lists parallel build groups in `levels` and each package’s declared `dependencies`. A cycle stops the command.
+- `takumi affected --since HEAD~1 --json` reports the Git ref, number of changed files and two sorted package lists. A package appears only once. Git includes staged edits and excludes untracked files.
+
+For example, changing one file in `shared` in the [quickstart](../../examples/quickstart/README.md) produces this report.
+
+```json
+{"since":"HEAD~1","changed_files":1,"direct":["shared"],"downstream":["app"]}
+```
+
 ### Custom tools and resources
 
 This example defines two custom phases in `takumi-pkg.yaml`. Only phases with an `mcp` block get their own tool.
