@@ -5,6 +5,7 @@ Run the [three-package walkthrough](../../examples/quickstart/README.md). The fi
 Run `takumi build --dry-run` to see which packages would run. Even when you select one package, Takumi checks its dependencies without running them.
 
 - Source edits, file moves, permission changes and lockfile updates inside a package invalidate that package and its dependents.
+- Runtime setup and cleanup clear cached results for the selected package and its dependents. Even a failed setup can leave dependencies changed.
 - Package versions, commands, declared environment values, dependencies and command arguments also affect the key.
 - Changes to `takumi.yaml`, the workspace version set, Takumi’s release version or the platform invalidate all packages in the workspace.
 

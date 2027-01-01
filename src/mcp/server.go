@@ -46,7 +46,7 @@ func NewWorkspaceServerWithVersion(agent, version string) (*server.MCPServer, er
 		if agent != "" {
 			return nil, fmt.Errorf("MCP profile %q requires a workspace", agent)
 		}
-		s.AddTools(builtinTools()...)
+		s.AddTools(builtinTools(ws)...)
 		return s, nil
 	}
 	profiles := ws.Config.Workspace.MCP.Agents

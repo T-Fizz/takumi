@@ -85,21 +85,12 @@ func runPhaseCommand(cmd *cobra.Command, packages []string, phase string, argume
 		return fmt.Errorf("reading --verbose: %w", err)
 	}
 	if affectedFlag {
-		changedFiles, err := workspace.ChangedFiles(ws.Root, "HEAD")
+		impact, err := ws.Affected("HEAD")
 		if err != nil {
 			return fmt.Errorf("determining affected packages: %w", err)
 		}
-		affected := workspace.MapFilesToPackages(ws, changedFiles)
-		g := buildGraph(ws)
-		allAffected := make(map[string]bool)
-		for pkg := range affected {
-			allAffected[pkg] = true
-			for _, dep := range g.TransitiveDependents(pkg) {
-				allAffected[dep] = true
-			}
-		}
-		packages = slices.Sorted(maps.Keys(allAffected))
-
+		packages = slices.Concat(impact.Direct, impact.Downstream)
+		slices.Sort(packages)
 		if len(packages) == 0 {
 			fmt.Println(ui.Check("No affected packages to " + phase))
 			return nil

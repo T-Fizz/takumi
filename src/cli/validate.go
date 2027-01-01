@@ -97,7 +97,7 @@ func runValidate(cmd *cobra.Command, args []string) error {
 	}
 
 	// 6. Cross-validation: cycle detection
-	g := buildGraph(ws)
+	g := ws.Graph()
 	if _, err := g.Sort(); err != nil {
 		fmt.Printf("  %s Dependency cycle detected: %s\n", ui.Cross(""), err)
 		errors++

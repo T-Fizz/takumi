@@ -464,11 +464,6 @@ func TestCapitalize(t *testing.T) {
 	assert.Equal(t, "A", capitalize("a"))
 }
 
-func TestSortedKeys(t *testing.T) {
-	m := map[string]bool{"c": true, "a": true, "b": true}
-	assert.Equal(t, []string{"a", "b", "c"}, sortedKeys(m))
-}
-
 func TestSortedPackageNames(t *testing.T) {
 	setupWorkspaceWithDeps(t)
 	ws, err := loadWorkspace()
@@ -481,7 +476,7 @@ func TestNewGraph(t *testing.T) {
 	setupWorkspaceWithDeps(t)
 	ws, err := loadWorkspace()
 	require.NoError(t, err)
-	g := newGraph(ws)
+	g := ws.Graph()
 	deps := g.DepsOf("api")
 	assert.Equal(t, []string{"lib"}, deps)
 }
@@ -558,20 +553,21 @@ func TestToolDefinitions(t *testing.T) {
 		"takumi_status": true, "takumi_graph": true,
 		"takumi_affected": true, "takumi_validate": true,
 		"takumi_build": false, "takumi_test": false,
+		"takumi_env_setup": false, "takumi_env_clean": false,
 	}
 	for _, tool := range listing.Result.Tools {
 		inspect, ok := readOnly[tool.Name]
 		require.True(t, ok, "unexpected or duplicate tool %q", tool.Name)
 		delete(readOnly, tool.Name)
 		assert.NotEmpty(t, tool.Description, tool.Name)
-		if tool.Name == "takumi_build" || tool.Name == "takumi_test" {
+		if !inspect {
 			assert.Equal(t, false, tool.InputSchema.AdditionalProperties, tool.Name)
 		}
 		hints := tool.Annotations
 		assert.Equal(t, new(inspect), hints.ReadOnlyHint, tool.Name)
 		assert.Equal(t, new(!inspect), hints.DestructiveHint, tool.Name)
-		assert.Equal(t, new(inspect), hints.IdempotentHint, tool.Name)
-		assert.Equal(t, new(!inspect), hints.OpenWorldHint, tool.Name)
+		assert.Equal(t, new(inspect || tool.Name == "takumi_env_clean"), hints.IdempotentHint, tool.Name)
+		assert.Equal(t, new(!inspect && tool.Name != "takumi_env_clean"), hints.OpenWorldHint, tool.Name)
 	}
 	assert.Empty(t, readOnly, "missing tools")
 }
@@ -1207,4 +1203,35 @@ func TestHandleAffected_MultiplePackagesChanged(t *testing.T) {
 	text := result.Content[0].(gomcp.TextContent).Text
 	assert.Contains(t, text, "lib")
 	assert.Contains(t, text, "api")
+}
+
+func TestInspectionReportsIncludeStructuredContent(t *testing.T) {
+	setupGitWorkspace(t)
+	s := NewServer()
+	check := func(name, want, text string) {
+		t.Helper()
+		reply := rpc(t, s, "tools/call", map[string]any{"name": name, "arguments": map[string]any{}})
+		require.Nil(t, reply.Error)
+		require.False(t, reply.Result.IsError)
+		require.JSONEq(t, want, string(reply.Result.StructuredContent))
+		require.Contains(t, reply.Result.Content[0].Text, text)
+	}
+	check("takumi_graph", `{"levels":[["lib"],["api"]],"dependencies":{"api":["lib"],"lib":[]}}`, "api → lib")
+	check("takumi_affected", `{"since":"HEAD","changed_files":0,"direct":[],"downstream":[]}`, "No changed files")
+	writeFixture(t, "lib/main.go", "changed")
+	check("takumi_affected", `{"since":"HEAD","changed_files":1,"direct":["lib"],"downstream":["api"]}`, "Transitively affected")
+	for _, args := range []map[string]any{{"since": "missing-ref"}, {"since": false}, {"since": " "}, {"sinc": "HEAD"}} {
+		msg, failed := toolCall(t, s, "takumi_affected", args)
+		require.True(t, failed, msg)
+	}
+}
+
+func TestAffectedRejectsNonObjectArguments(t *testing.T) {
+	setupGitWorkspace(t)
+	req := makeRequest(nil)
+	req.Params.Arguments = []string{"HEAD"}
+	result, err := handleAffected(t.Context(), req)
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Contains(t, result.Content[0].(gomcp.TextContent).Text, "arguments object")
 }

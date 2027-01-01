@@ -929,7 +929,7 @@ func TestBuildGraph_Empty(t *testing.T) {
 	ws, err := loadWorkspace()
 	require.NoError(t, err)
 
-	g := buildGraph(ws)
+	g := ws.Graph()
 	assert.Empty(t, g.Nodes())
 }
 
@@ -941,7 +941,7 @@ func TestBuildGraph_WithDeps(t *testing.T) {
 	ws, err := loadWorkspace()
 	require.NoError(t, err)
 
-	g := buildGraph(ws)
+	g := ws.Graph()
 	nodes := g.Nodes()
 	assert.Len(t, nodes, 2)
 

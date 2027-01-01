@@ -21,11 +21,12 @@ func writeFixture(t *testing.T, path, contents string) {
 type rpcResponse struct {
 	Error  *gomcp.JSONRPCErrorDetails
 	Result *struct {
-		Tools     []gomcp.Tool
-		Resources []gomcp.Resource
-		Content   []gomcp.TextContent
-		Contents  []gomcp.TextResourceContents
-		IsError   bool
+		StructuredContent json.RawMessage
+		Tools             []gomcp.Tool
+		Resources         []gomcp.Resource
+		Content           []gomcp.TextContent
+		Contents          []gomcp.TextResourceContents
+		IsError           bool
 	}
 }
 

@@ -216,3 +216,25 @@ func hashDirectory(w io.Writer, pkgDir string, ignore []string) (int, error) {
 	})
 	return count, err
 }
+
+// Invalidate removes one phase result without following a redirected cache directory.
+func (s *Store) Invalidate(pkg, phase string) error {
+	if strings.ContainsAny(pkg+phase, "/\\\x00") {
+		return fmt.Errorf("invalid cache path for %q, %q", pkg, phase)
+	}
+	info, err := os.Lstat(s.Dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("expected cache directory at %s", s.Dir)
+	}
+	err = os.Remove(s.entryPath(pkg, phase))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}

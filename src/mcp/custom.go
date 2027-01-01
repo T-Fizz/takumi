@@ -16,7 +16,7 @@ import (
 )
 
 func workspaceTools(ws *workspace.Info) ([]server.ServerTool, error) {
-	tools := builtinTools()
+	tools := builtinTools(ws)
 	owners := make(map[string]string)
 	for _, builtin := range tools {
 		owners[builtin.Tool.Name] = "built-in tool"
@@ -85,17 +85,9 @@ func phaseHandler(ws *workspace.Info, pkg, phase string) server.ToolHandlerFunc 
 			return gomcp.NewToolResultError(err.Error()), nil
 		}
 
-		// Refresh dependency edges on every call without silently changing
-		// the command or profile that the client originally discovered.
-		current, err := workspace.Load(ws.Root)
+		current, err := refreshPackage(ws, pkg)
 		if err != nil {
 			return gomcp.NewToolResultError(err.Error()), nil
-		}
-		if current == nil || len(current.ParseErrors) > 0 {
-			return gomcp.NewToolResultError("invalid workspace, run takumi validate"), nil
-		}
-		if !reflect.DeepEqual(current.Config, ws.Config) || !reflect.DeepEqual(current.Packages[pkg], ws.Packages[pkg]) {
-			return gomcp.NewToolResultError("manifest changed, restart the MCP server"), nil
 		}
 
 		results, err := executor.Run(current, executor.RunOptions{
@@ -142,4 +134,25 @@ func phaseResult(result executor.Result, err error) *gomcp.CallToolResult {
 	default:
 		return gomcp.NewToolResultText(result.Output)
 	}
+}
+
+// Reload the graph without silently changing the selected manifest or profile.
+func refreshPackage(ws *workspace.Info, pkg string) (*workspace.Info, error) {
+	if ws == nil {
+		return nil, fmt.Errorf("no Takumi workspace, start the MCP server in a workspace")
+	}
+	if ws.Packages[pkg] == nil {
+		return nil, fmt.Errorf("unknown package %q", pkg)
+	}
+	current, err := workspace.Load(ws.Root)
+	if err != nil {
+		return nil, err
+	}
+	if current == nil || len(current.ParseErrors) > 0 {
+		return nil, fmt.Errorf("invalid workspace, run takumi validate")
+	}
+	if !reflect.DeepEqual(current.Config, ws.Config) || !reflect.DeepEqual(current.Packages[pkg], ws.Packages[pkg]) {
+		return nil, fmt.Errorf("manifest changed, restart the MCP server")
+	}
+	return current, nil
 }

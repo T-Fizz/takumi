@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"errors"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -10,29 +11,33 @@ import (
 // ChangedFiles returns files changed since the given git ref.
 // Falls back to working tree diff if the ref comparison fails.
 func ChangedFiles(wsRoot, since string) ([]string, error) {
+	files, err := diffFiles(wsRoot, since)
+	if err == nil || strings.HasPrefix(since, "-") {
+		return files, err
+	}
+	return diffFiles(wsRoot, "")
+}
+
+// Use a NUL separator for paths containing whitespace or newlines. A move
+// between packages changes both the old and new paths.
+func diffFiles(root, since string) ([]string, error) {
 	if strings.HasPrefix(since, "-") {
 		return nil, errors.New("expected a Git ref, got an option")
 	}
-	cmd := exec.Command("git", "diff", "--name-only", since)
-	cmd.Dir = wsRoot
+	args := []string{"diff", "--relative", "--no-renames", "--name-only", "-z"}
+	if since != "" {
+		args = append(args, since)
+	}
+	cmd := exec.Command("git", append(args, "--")...)
+	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
-		// Fall back to working tree changes
-		cmd2 := exec.Command("git", "diff", "--name-only")
-		cmd2.Dir = wsRoot
-		out, err = cmd2.Output()
-		if err != nil {
-			return nil, err
-		}
+		return nil, fmt.Errorf("git diff against %q: %w", since, err)
 	}
-
-	var files []string
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line != "" {
-			files = append(files, line)
-		}
+	if len(out) == 0 {
+		return []string{}, nil
 	}
-	return files, nil
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
 }
 
 // MapFilesToPackages determines which packages contain the given files.
@@ -49,7 +54,7 @@ func MapFilesToPackages(ws *Info, files []string) map[string]bool {
 			if err != nil {
 				continue
 			}
-			if !strings.HasPrefix(rel, "..") {
+			if filepath.IsLocal(rel) {
 				affected[name] = true
 			}
 		}

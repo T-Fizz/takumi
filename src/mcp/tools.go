@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -15,11 +16,10 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 	"github.com/tfitz/takumi/src/config"
 	"github.com/tfitz/takumi/src/executor"
-	"github.com/tfitz/takumi/src/graph"
 	"github.com/tfitz/takumi/src/workspace"
 )
 
-func builtinTools() []server.ServerTool {
+func builtinTools(ws *workspace.Info) []server.ServerTool {
 	return []server.ServerTool{
 		{Tool: statusTool, Handler: handleStatus},
 		{Tool: buildTool, Handler: handleBuild},
@@ -27,6 +27,8 @@ func builtinTools() []server.ServerTool {
 		{Tool: affectedTool, Handler: handleAffected},
 		{Tool: validateTool, Handler: handleValidate},
 		{Tool: graphTool, Handler: handleGraph},
+		{Tool: envSetupTool, Handler: environmentHandler(ws, setupEnvironment)},
+		{Tool: envCleanTool, Handler: environmentHandler(ws, cleanEnvironment)},
 	}
 }
 
@@ -40,7 +42,7 @@ func localInspection(tool *gomcp.Tool) {
 }
 
 var statusTool = gomcp.NewTool("takumi_status", localInspection,
-	gomcp.WithDescription("Inspect the current workspace before choosing packages or phases. Lists packages, pipelines, source directories and recent runs without executing commands or changing files."),
+	gomcp.WithDescription("Inspect the current workspace before choosing packages or phases. Lists packages, runtime directory status, pipelines, source directories and recent runs without executing commands or changing files."),
 )
 
 var buildTool = gomcp.NewTool("takumi_build",
@@ -59,8 +61,8 @@ var testTool = gomcp.NewTool("takumi_test",
 	gomcp.WithBoolean("no_cache", gomcp.Description("Skip cache and force re-run.")),
 )
 
-var affectedTool = gomcp.NewTool("takumi_affected", localInspection,
-	gomcp.WithDescription("Preview which packages to build or test. Reads the local Git diff and lists directly changed packages and their transitive dependents without modifying files or running phases."),
+var affectedTool = gomcp.NewTool("takumi_affected", localInspection, gomcp.WithSchemaAdditionalProperties(false),
+	gomcp.WithDescription("Preview which packages to build or test. Returns direct and downstream packages from tracked Git changes, including staged edits. Excludes untracked files."),
 	gomcp.WithString("since", gomcp.Description("Git ref to compare against the working tree. Defaults to HEAD.")),
 )
 
@@ -69,7 +71,7 @@ var validateTool = gomcp.NewTool("takumi_validate", localInspection,
 )
 
 var graphTool = gomcp.NewTool("takumi_graph", localInspection,
-	gomcp.WithDescription("Inspect build order without running phases or changing files. Groups workspace packages by dependency level, starting with packages that have no dependencies. Use takumi_affected to focus on Git changes."),
+	gomcp.WithDescription("Inspect build order without running phases or changing files. Returns build levels and declared dependencies for each package. Use takumi_affected to focus on Git changes."),
 )
 
 func handleStatus(ctx context.Context, request gomcp.CallToolRequest) (*gomcp.CallToolResult, error) {
@@ -103,7 +105,17 @@ func handleStatus(ctx context.Context, request gomcp.CallToolRequest) (*gomcp.Ca
 			parts = append(parts, fmt.Sprintf("%d phases", np))
 		}
 		if pkg.Config.Runtime != nil {
-			parts = append(parts, "runtime")
+			env, err := executor.InspectEnvironment(ws, name)
+			switch {
+			case err != nil:
+				parts = append(parts, "runtime: "+err.Error())
+			case env.Exists():
+				parts = append(parts, "runtime: directory present")
+			case len(env.Commands) > 0:
+				parts = append(parts, "runtime: setup available")
+			default:
+				parts = append(parts, "runtime: no setup commands")
+			}
 		}
 		detail := ""
 		if len(parts) > 0 {
@@ -239,23 +251,11 @@ func handlePhase(_ context.Context, request gomcp.CallToolRequest, phase string)
 
 	packages := args.packages
 	if args.affected {
-		changedFiles, gerr := workspace.ChangedFiles(ws.Root, "HEAD")
-		if gerr != nil {
-			return gomcp.NewToolResultError("failed to determine affected packages: " + gerr.Error()), nil
+		impact, err := ws.Affected("HEAD")
+		if err != nil {
+			return gomcp.NewToolResultError("failed to determine affected packages: " + err.Error()), nil
 		}
-		affected := workspace.MapFilesToPackages(ws, changedFiles)
-		g := newGraph(ws)
-		allAffected := make(map[string]bool)
-		for pkg := range affected {
-			allAffected[pkg] = true
-			for _, dep := range g.TransitiveDependents(pkg) {
-				allAffected[dep] = true
-			}
-		}
-		packages = nil
-		for pkg := range allAffected {
-			packages = append(packages, pkg)
-		}
+		packages = slices.Concat(impact.Direct, impact.Downstream)
 		if len(packages) == 0 {
 			return gomcp.NewToolResultText("No affected packages to " + phase + "."), nil
 		}
@@ -358,42 +358,41 @@ func handleAffected(_ context.Context, request gomcp.CallToolRequest) (*gomcp.Ca
 		return gomcp.NewToolResultError(err.Error()), nil
 	}
 
-	since := request.GetString("since", "HEAD")
-
-	changedFiles, err := workspace.ChangedFiles(ws.Root, since)
+	since := "HEAD"
+	raw := request.GetRawArguments()
+	args, ok := raw.(map[string]any)
+	if raw != nil && !ok {
+		return gomcp.NewToolResultError("expected an arguments object"), nil
+	}
+	for name, value := range args {
+		ref, ok := value.(string)
+		if name != "since" || !ok || strings.TrimSpace(ref) == "" {
+			return gomcp.NewToolResultError("expected only a non-empty Git ref in since"), nil
+		}
+		since = ref
+	}
+	impact, err := ws.Affected(since)
 	if err != nil {
 		return gomcp.NewToolResultError("failed to get changed files: " + err.Error()), nil
 	}
-
-	if len(changedFiles) == 0 {
-		return gomcp.NewToolResultText(fmt.Sprintf("No changed files since %s.", since)), nil
+	if impact.ChangedFiles == 0 {
+		return gomcp.NewToolResultStructured(impact, fmt.Sprintf("No changed files since %s.", since)), nil
 	}
-
-	direct := workspace.MapFilesToPackages(ws, changedFiles)
-	g := newGraph(ws)
-	transitive := make(map[string]bool)
-	for pkg := range direct {
-		for _, dep := range g.TransitiveDependents(pkg) {
-			if !direct[dep] {
-				transitive[dep] = true
-			}
-		}
-	}
-
+	direct, transitive := impact.Direct, impact.Downstream
 	var b strings.Builder
 	fmt.Fprintf(&b, "Since: %s\n", since)
-	fmt.Fprintf(&b, "Changed files: %d\n\n", len(changedFiles))
+	fmt.Fprintf(&b, "Changed files: %d\n\n", impact.ChangedFiles)
 
 	if len(direct) > 0 {
 		fmt.Fprintln(&b, "Directly affected:")
-		for _, name := range sortedKeys(direct) {
+		for _, name := range direct {
 			fmt.Fprintf(&b, "  %s\n", name)
 		}
 	}
 
 	if len(transitive) > 0 {
 		fmt.Fprintln(&b, "\nTransitively affected:")
-		for _, name := range sortedKeys(transitive) {
+		for _, name := range transitive {
 			fmt.Fprintf(&b, "  %s\n", name)
 		}
 	}
@@ -401,7 +400,7 @@ func handleAffected(_ context.Context, request gomcp.CallToolRequest) (*gomcp.Ca
 	total := len(direct) + len(transitive)
 	fmt.Fprintf(&b, "\nTotal affected: %d packages\n", total)
 
-	return gomcp.NewToolResultText(b.String()), nil
+	return gomcp.NewToolResultStructured(impact, b.String()), nil
 }
 
 func handleValidate(_ context.Context, _ gomcp.CallToolRequest) (*gomcp.CallToolResult, error) {
@@ -459,7 +458,7 @@ func handleValidate(_ context.Context, _ gomcp.CallToolRequest) (*gomcp.CallTool
 		}
 	}
 
-	g := newGraph(ws)
+	g := ws.Graph()
 	if _, sortErr := g.Sort(); sortErr != nil {
 		errCount++
 		fmt.Fprintf(&b, "✗ dependency cycle detected: %s\n", sortErr)
@@ -483,37 +482,28 @@ func handleGraph(_ context.Context, _ gomcp.CallToolRequest) (*gomcp.CallToolRes
 		return gomcp.NewToolResultError(err.Error()), nil
 	}
 
-	g := newGraph(ws)
-	levels, err := g.Sort()
+	report, err := ws.DependencyGraph()
 	if err != nil {
 		return gomcp.NewToolResultError("cycle detected: " + err.Error()), nil
 	}
-
 	var b strings.Builder
-	fmt.Fprintf(&b, "Dependency Graph (%d packages, %d levels):\n\n", len(ws.Packages), len(levels))
-
-	for _, level := range levels {
-		sort.Strings(level.Packages)
-		if level.Index == 0 {
-			fmt.Fprintf(&b, "Level %d (no dependencies):\n", level.Index)
+	fmt.Fprintf(&b, "Dependency Graph (%d packages, %d levels):\n\n", len(ws.Packages), len(report.Levels))
+	for i, level := range report.Levels {
+		if i == 0 {
+			fmt.Fprintln(&b, "Level 0 (no dependencies):")
 		} else {
-			fmt.Fprintf(&b, "Level %d:\n", level.Index)
+			fmt.Fprintf(&b, "Level %d:\n", i)
 		}
-		for _, name := range level.Packages {
-			deps := g.DepsOf(name)
-			if len(deps) > 0 {
-				sorted := make([]string, len(deps))
-				copy(sorted, deps)
-				sort.Strings(sorted)
-				fmt.Fprintf(&b, "  %s → %s\n", name, strings.Join(sorted, ", "))
+		for _, name := range level {
+			if deps := report.Dependencies[name]; len(deps) > 0 {
+				fmt.Fprintf(&b, "  %s → %s\n", name, strings.Join(deps, ", "))
 			} else {
 				fmt.Fprintf(&b, "  %s\n", name)
 			}
 		}
 		fmt.Fprintln(&b)
 	}
-
-	return gomcp.NewToolResultText(b.String()), nil
+	return gomcp.NewToolResultStructured(report, b.String()), nil
 }
 
 func loadWorkspace() (*workspace.Info, error) {
@@ -531,14 +521,6 @@ func loadWorkspace() (*workspace.Info, error) {
 	return ws, nil
 }
 
-func newGraph(ws *workspace.Info) *graph.Graph {
-	g := graph.New()
-	for name, pkg := range ws.Packages {
-		g.AddNode(name, pkg.Config.Dependencies)
-	}
-	return g
-}
-
 func sortedPackageNames(ws *workspace.Info) []string {
 	names := make([]string, 0, len(ws.Packages))
 	for name := range ws.Packages {
@@ -546,15 +528,6 @@ func sortedPackageNames(ws *workspace.Info) []string {
 	}
 	sort.Strings(names)
 	return names
-}
-
-func sortedKeys(m map[string]bool) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 func capitalize(s string) string {

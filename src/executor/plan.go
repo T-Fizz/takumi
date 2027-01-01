@@ -21,11 +21,7 @@ type PhasePlan struct {
 // PlanPhase checks the graph for cycles before following dependency edges.
 // Selecting a subset limits execution, but every dependency remains an input.
 func PlanPhase(ws *workspace.Info, opts RunOptions) (*PhasePlan, error) {
-	g := graph.New()
-	for name, pkg := range ws.Packages {
-		g.AddNode(name, pkg.Config.Dependencies)
-	}
-	levels, err := g.Sort()
+	levels, err := ws.Graph().Sort()
 	if err != nil {
 		return nil, err
 	}
